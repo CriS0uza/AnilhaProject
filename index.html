@@ -21,7 +21,7 @@ h1,h2,h3{font-family:'Barlow Condensed','Arial Narrow',sans-serif;text-transform
 h1{font-size:28px;font-weight:800;color:var(--br)}h2{font-size:26px;font-weight:800}h3{font-size:20px;font-weight:700}
 header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 16px 8px}
 main{max-width:560px;margin:0 auto;padding:16px 16px calc(150px + env(safe-area-inset-bottom))}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--bd);display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--bd);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
 nav button{background:none;border:0;border-top:3px solid transparent;margin-top:-1px;color:var(--dim);font:700 18px 'Barlow Condensed','Arial Narrow',sans-serif;text-transform:uppercase;padding:14px 0}
 nav button.on{color:var(--tx);border-top-color:var(--br)}
 #timer{position:fixed;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom));z-index:6;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:var(--br);color:var(--brt);overflow:hidden;font-weight:700}
@@ -33,12 +33,13 @@ nav button.on{color:var(--tx);border-top-color:var(--br)}
 .card{background:var(--card);border:1px solid var(--bd);padding:14px;margin:0 0 12px}
 .hd,.row,.ex{display:flex;justify-content:space-between;gap:8px}.hd{align-items:baseline}.row{align-items:center;margin:8px 0}
 .dim{color:var(--dim);font-size:13px}.obs{margin:.4em 0;font-size:14px}.card p{margin:.4em 0}
-input,select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);padding:12px;font:inherit;border-radius:0}
-:is(input,select,button):focus-visible{outline:2px solid var(--br);outline-offset:1px}
+input,select,textarea{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);padding:12px;font:inherit;border-radius:0}
+:is(input,select,textarea,button):focus-visible{outline:2px solid var(--br);outline-offset:1px}
 .in{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.in .btn{grid-column:1/-1}
 form{display:grid;gap:8px;margin-top:10px}.g3{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:8px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}form .g2{margin:0}
 .btn{background:var(--br);color:var(--brt);border:1px solid var(--br);padding:12px 16px;font:700 13px Inter,sans-serif;text-transform:uppercase;letter-spacing:.08em}
 .btn.ghost{background:none;color:var(--tx);border-color:var(--bd)}.btn.sm{padding:8px 12px;font-size:12px}
+textarea{resize:vertical;min-height:64px}.fg{display:grid;gap:8px;margin-top:10px}.fg .g2{margin:0}.fl{display:grid;gap:4px;font-size:13px;color:var(--dim)}.fl input,.fl textarea{color:var(--tx);font-size:16px}
 .chips{display:flex;gap:8px;overflow-x:auto;margin:12px 0;padding-bottom:4px}
 .chip{flex:none;border:1px solid var(--bd);background:none;color:var(--tx);padding:9px 14px;font:inherit}
 .chip.on{background:var(--br);color:var(--brt);border-color:var(--br)}
@@ -68,11 +69,12 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <nav>
 <button data-act="go" data-id="treinar">Treinar</button>
 <button data-act="go" data-id="evolucao">Evolução</button>
+<button data-act="go" data-id="checkin">Check-in</button>
 <button data-act="go" data-id="ficha">Ficha</button>
 </nav>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
-const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark'});
+const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{}});
 let S;try{S={...def(),...JSON.parse(localStorage.getItem(K))}}catch{S=def()}
 let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{toast('Sem espaço para salvar. Exporte um backup.')}};
@@ -164,6 +166,48 @@ function chart(p,u){
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de evolução em ${u}">${grid}<polyline points="${p.map((x,i)=>X(i)+','+Y(x[1])).join(' ')}"/>${p.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[1])}" r="3"/>`).join('')}<text x="${L}" y="${H-6}">${fd(p[0][0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fd(p.at(-1)[0])}</text></svg>`;
 }
 
+/* ---------- Check-in semanal ---------- */
+const wk=()=>{const d=new Date(),m=new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7),e=new Date(m.getFullYear(),m.getMonth(),m.getDate()+6),f=x=>x.toLocaleDateString('sv');return[f(m),f(e)]};
+const fdy=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
+const CKR={peso:[20,400],feitos:[0,14],plan:[0,14],adesao:[0,100],dorO:[0,10],dorQ:[0,10],colica:[0,7],busc:[0,99],energia:[0,10],humor:[0,10]};
+const CKN={peso:'Peso',feitos:'Treinos feitos',plan:'Treinos planejados',adesao:'Adesão à alimentação',dorO:'Dor no ombro',dorQ:'Dor no quadril/perna',colica:'Dias com cólica forte',busc:'Vezes que usou Buscopan',energia:'Energia',humor:'Humor'};
+const ci=(k,l,ph)=>`<label class="fl">${l}<input data-ck="${k}" inputmode="decimal" placeholder="${ph}" maxlength="6" value="${esc(S.ck?.[k])}"></label>`;
+const ct=(k,l)=>`<label class="fl">${l}<textarea data-ck="${k}" rows="2" maxlength="300">${esc(S.ck?.[k])}</textarea></label>`;
+function vCheckin(){
+  const[a,b]=wk();
+  return `<div class="row"><h2>Check-in semanal</h2></div><p class="dim">Semana de ${fdy(a)} a ${fdy(b)}. O rascunho fica salvo no aparelho até você limpar.</p>
+<section class="card"><h3>Corpo e treino</h3><div class="fg">${ci('peso','Peso (média de 2 a 3 pesagens, de manhã), kg','ex.: 70,5')}<div class="g2">${ci('feitos','Treinos feitos','ex.: 4')}${ci('plan','Treinos planejados','ex.: 5')}</div>${ci('adesao','Adesão à alimentação (%)','0 a 100')}</div></section>
+<section class="card"><h3>Dor e cólica</h3><div class="fg"><div class="g2">${ci('dorO','Dor no ombro (0 a 10)','0 a 10')}${ci('dorQ','Dor no quadril/perna (0 a 10)','0 a 10')}</div><div class="g2">${ci('colica','Dias com cólica forte','ex.: 2')}${ci('busc','Vezes que usou Buscopan','ex.: 3')}</div></div></section>
+<section class="card"><h3>Energia e humor</h3><div class="fg"><div class="g2">${ci('energia','Energia (0 a 10)','0 a 10')}${ci('humor','Humor (0 a 10)','0 a 10')}</div></div></section>
+<section class="card"><h3>Balanço da semana</h3><div class="fg">${ct('vitoria','Uma vitória da semana')}${ct('atrapalhou','O que atrapalhou')}</div></section>
+<section class="card"><h3>Relatório</h3><p class="dim">Gera só este check-in, separado do backup do app.</p><div class="g2"><button class="btn" data-act="ckmd">Baixar .md</button><button class="btn" data-act="cktxt">Baixar .txt</button><button class="btn ghost" data-act="ckcopy">Copiar texto</button><button class="btn ghost" data-act="ckclear">Limpar campos</button></div></section>`;
+}
+function ckReport(ext){
+  const c=S.ck||{},v={};
+  for(const k in CKR){
+    const raw=String(c[k]??'').trim();if(!raw){v[k]='—';continue}
+    const n=num(raw);
+    if(!(n>=CKR[k][0]&&n<=CKR[k][1])){toast(`${CKN[k]}: informe um valor entre ${CKR[k][0]} e ${CKR[k][1]}.`);return null}
+    v[k]=String(n).replace('.',',');
+  }
+  const t=x=>String(x??'').replace(/\s*\n+\s*/g,' ').trim()||'—',[a,b]=wk();
+  const rows=[
+    ['Peso (média de 2 a 3 pesagens, de manhã)',v.peso==='—'?'—':v.peso+' kg'],
+    ['Treinos feitos / planejados',`${v.feitos} / ${v.plan}`],
+    ['Adesão à alimentação',v.adesao==='—'?'—':v.adesao+'%'],
+    ['Dor 0 a 10 (ombro / quadril-perna)',`${v.dorO} / ${v.dorQ}`],
+    ['Cólica forte (dias) / Buscopan (vezes)',`${v.colica} / ${v.busc}`],
+    ['Energia / humor (0 a 10)',`${v.energia} / ${v.humor}`],
+    ['Uma vitória da semana',t(c.vitoria)],
+    ['O que atrapalhou',t(c.atrapalhou)]];
+  return ext==='md'
+    ?`# Check-in semanal\n\n**Semana:** ${fdy(a)} a ${fdy(b)}\n\n`+rows.map(([l,x])=>`- **${l}:** ${x}`).join('\n')+'\n'
+    :`CHECK-IN SEMANAL\nSemana: ${fdy(a)} a ${fdy(b)}\n\n`+rows.map(([l,x])=>`${l}: ${x}`).join('\n')+'\n';
+}
+function baixar(nome,txt,tipo){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:tipo+';charset=utf-8'}));a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function ckOut(ext){const r=ckReport(ext);if(r)baixar(`checkin-semanal-${wk()[0]}.${ext}`,r,ext==='md'?'text/markdown':'text/plain')}
+function ckCopy(){const r=ckReport('txt');if(!r)return;if(!navigator.clipboard)return toast('Copiar não é suportado aqui. Use Baixar.');navigator.clipboard.writeText(r).then(()=>toast('Relatório copiado.')).catch(()=>toast('Não foi possível copiar. Use Baixar.'))}
+
 /* ---------- Ficha ---------- */
 function vFicha(){
   const f=F(),names=[...new Set([...S.logs.map(l=>l.n),...S.fichas.flatMap(x=>x.treinos.flatMap(t=>t.exercicios.map(e=>e.nome)))])];
@@ -219,6 +263,7 @@ document.addEventListener('click',ev=>{
     pnew:()=>{const n=b.dataset.n;S.custom.push({nome:n,grupo:pick.g});tt.exercicios.push({id:uid(),nome:n,series:'3',reps:'12',descanso:0,obs:'',grupo:pick.g});pick.q='';save();render()},
     edit:()=>{form={t:b.dataset.t,e:b.dataset.e};pick=null;render();$('form')?.scrollIntoView({block:'center'})},cancel:()=>{form=null;render()},
     edel:()=>{if(confirm('Remover este exercício da ficha?')){tt.exercicios=tt.exercicios.filter(x=>x.id!==b.dataset.e);save();render()}},
+    ckmd:()=>ckOut('md'),cktxt:()=>ckOut('txt'),ckcopy:ckCopy,ckclear:()=>{if(confirm('Limpar todos os campos do check-in?')){S.ck={};save();render()}},
     up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click()
   };
   A[b.dataset.act]?.();
@@ -234,11 +279,11 @@ document.addEventListener('submit',ev=>{
   form=null;save();render();
 });
 document.addEventListener('change',ev=>{const s=ev.target;if(s.dataset.sel==='ex'){exSel=s.value;render()}else if(s.dataset.set==='timer'){S.timer=s.checked;if(!S.timer)stopTimer();save()}else if(s.id==='file')importar(s.files[0])});
-document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}});
+document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}else if(s.dataset.ck){(S.ck??={})[s.dataset.ck]=s.value;save()}});
 
 function applyTheme(){document.documentElement.classList.toggle('light',S.tema==='light');$('meta[name=theme-color]').content=S.tema==='light'?'#f7f7f7':'#1b1b1b'}
 function render(){
-  $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,ficha:vFicha}[tab]();
+  $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,checkin:vCheckin,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
 applyTheme();tab=F()?'treinar':'ficha';render();

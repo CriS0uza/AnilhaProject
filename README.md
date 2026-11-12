@@ -5,6 +5,7 @@ Diário de cargas para a academia. Cadastre a ficha do seu personal, registre as
 - Funciona offline, instalável na tela inicial (PWA).
 - Sem conta, sem servidor, sem custo: os dados ficam no aparelho (localStorage).
 - Backup e restauração por arquivo (aba Ficha).
+- Check-in semanal (aba Check-in): preencha os campos e baixe o relatório em .md ou .txt.
 
 ## Publicar (GitHub Pages)
 
