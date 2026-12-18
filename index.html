@@ -213,14 +213,14 @@ function ckCopy(){const r=ckReport('txt');if(!r)return;if(!navigator.clipboard)r
 /* ---------- Ficha ---------- */
 function vFicha(){
   const f=F(),names=[...new Set([...S.logs.map(l=>l.n),...S.fichas.flatMap(x=>x.treinos.flatMap(t=>t.exercicios.map(e=>e.nome)))])];
-  let h=`<datalist id="exs">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><div class="row"><h2>Fichas</h2><button class="btn sm" data-act="newf">+ Nova ficha</button></div>`;
+  let h=`<datalist id="exs">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`+syncCard()+`<div class="row"><h2>Fichas</h2><button class="btn sm" data-act="newf">+ Nova ficha</button></div>`;
   if(!S.fichas.length)h+=`<p class="dim">Cadastre a ficha que o seu personal passou. Os treinos têm nome livre: “Treino A”, “Peito e costas”, “Perna 2”…</p>`;
   h+=`<div class="chips">${S.fichas.map(x=>`<button class="chip${x.id===S.ativa?' on':''}" data-act="usef" data-id="${x.id}">${esc(x.nome)}</button>`).join('')}</div>`;
   if(f){
     h+=`<div class="row"><h3>${esc(f.nome)}</h3><span><button class="lnk" data-act="renf">Renomear</button><button class="lnk bad" data-act="delf">Excluir</button></span></div>`+f.treinos.map(treinoBox).join('')+`<button class="btn ghost" style="width:100%;margin-bottom:12px" data-act="newt">+ Novo treino</button>`;
   }
   const kb=Math.max(1,Math.round(JSON.stringify(S).length/1024));
-  return h+syncCard()+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam neste aparelho (${kb} KB usados); as séries sincronizadas também vão para a planilha. Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section>`;
+  return h+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam neste aparelho (${kb} KB usados); as séries sincronizadas também vão para a planilha. Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section>`;
 }
 function treinoBox(t){
   return `<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span><button class="lnk" data-act="rent" data-t="${t.id}">Renomear</button><button class="lnk bad" data-act="delt" data-t="${t.id}">Excluir</button></span></div>`+
