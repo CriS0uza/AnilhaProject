@@ -72,6 +72,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <button data-act="go" data-id="checkin">Check-in</button>
 <button data-act="go" data-id="ficha">Ficha</button>
 </nav>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
 const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{}});
@@ -131,9 +132,10 @@ ${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
 function reg(c){
   const e=curTreino(F()).exercicios.find(x=>x.id===c.dataset.ex),[a,b]=c.querySelectorAll('input'),kg=num(a.value),r=parseInt(b.value);
   if(!(kg>=0&&kg<=700)||!(r>0&&r<=200))return toast('Informe a carga (0 = peso corporal) e as repetições.');
-  S.logs.push({id:uid(),k:norm(e.nome),n:e.nome,d:today(),kg,r,t:Date.now()});save();
+  S.logs.push({id:uid(),k:norm(e.nome),n:e.nome,d:today(),kg,r,t:Date.now(),tr:curTreino(F()).nome,syncId:uuid(),synced:false});save();
   if(S.timer&&e.descanso>0)startTimer(e.descanso);
   render();
+  if(validToken()&&navigator.onLine)syncNow(false);
 }
 function startTimer(s){clearInterval(tm);clearTimeout(hide);T={end:Date.now()+s*1000,tot:s};const el=$('#timer');el.className='';el.hidden=false;el.querySelector('b').textContent='';tick();tm=setInterval(tick,250)}
 function stopTimer(){clearInterval(tm);clearTimeout(hide);T=null;$('#timer').hidden=true}
@@ -218,7 +220,7 @@ function vFicha(){
     h+=`<div class="row"><h3>${esc(f.nome)}</h3><span><button class="lnk" data-act="renf">Renomear</button><button class="lnk bad" data-act="delf">Excluir</button></span></div>`+f.treinos.map(treinoBox).join('')+`<button class="btn ghost" style="width:100%;margin-bottom:12px" data-act="newt">+ Novo treino</button>`;
   }
   const kb=Math.max(1,Math.round(JSON.stringify(S).length/1024));
-  return h+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam só neste aparelho (${kb} KB usados). Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section>`;
+  return h+syncCard()+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam neste aparelho (${kb} KB usados); as séries sincronizadas também vão para a planilha. Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section>`;
 }
 function treinoBox(t){
   return `<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span><button class="lnk" data-act="rent" data-t="${t.id}">Renomear</button><button class="lnk bad" data-act="delt" data-t="${t.id}">Excluir</button></span></div>`+
@@ -240,8 +242,142 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S={...def(),...d};save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S={...def(),...d};ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
+
+
+/* ---------- sincronização com a planilha (Anilha -> Painel Constância) ---------- */
+// Só Client ID público + login do Google no navegador. Nenhum segredo é usado.
+const SYNC_CLIENT_ID='423052826564-v7tf924avudpb46dr3ttf0mrk0i18c1h.apps.googleusercontent.com';
+const SYNC_SHEET_ID='1QMo8PU8gIcS-pxPuV8J5tV267Z7iHJCymqJE9_IJmEQ';
+const SYNC_SCOPE='https://www.googleapis.com/auth/spreadsheets';
+const SYNC_RANGE="'Treinos Anilha'!A:H";
+let syncBusy=false,syncMsg='',tokenClient=null,tokenWait=null,accessToken=null,tokenExp=0;
+try{const t=JSON.parse(sessionStorage.getItem('anilha:syncToken'));if(t&&t.exp>Date.now()+30000){accessToken=t.token;tokenExp=t.exp}}catch{}
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
+const validToken=()=>accessToken&&tokenExp>Date.now()+30000?accessToken:null;
+function treinoDoLog(l){
+  if(l.tr)return l.tr;
+  for(const f of S.fichas)for(const t of f.treinos)if(t.exercicios.some(e=>norm(e.nome)===l.k))return t.nome;
+  return '';
+}
+function ensureSyncMeta(){
+  let changed=false;
+  for(const l of S.logs){
+    if(!l.syncId){l.syncId=uuid();changed=true}
+    if(l.synced===undefined){l.synced=false;changed=true}
+    if(!l.tr){const tr=treinoDoLog(l);if(tr){l.tr=tr;changed=true}}
+  }
+  if(changed)save();
+}
+const pendingLogs=()=>S.logs.filter(l=>!l.synced).sort((a,b)=>(a.t||0)-(b.t||0));
+const normDate=v=>{v=String(v??'').trim();let m=v.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:v};
+const normNum=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?String(n):String(v??'').trim()};
+const fingerprint=(d,tr,n,kg,r)=>[normDate(d),norm(tr||''),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
+const fingerprintSemTreino=(d,n,kg,r)=>[normDate(d),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
+// Decide o que já está na planilha e o que precisa ser enviado.
+// 1) syncId presente na coluna H = já sincronizado.
+// 2) Linhas antigas sem ID (ex.: backup de 22/10/2026) casam por fingerprint,
+//    consumindo uma ocorrência por série, para séries repetidas iguais não duplicarem.
+function planSync(pending,rows){
+  const data=(rows||[]).filter(r=>r&&r.length&&normDate(r[0])!=='data'&&String(r[0]).trim().toLowerCase()!=='data');
+  const ids=new Set(data.map(r=>String(r[7]??'').trim()).filter(Boolean));
+  const legacy=data.filter(r=>!String(r[7]??'').trim()).map(r=>({fp:fingerprint(r[0],r[1],r[2],r[3],r[4]),fpST:fingerprintSemTreino(r[0],r[2],r[3],r[4]),used:false}));
+  const already=[],toAppend=[];
+  for(const l of pending){
+    if(l.syncId&&ids.has(l.syncId)){already.push(l);continue}
+    const tr=l.tr||treinoDoLog(l);
+    const hit=tr
+      ?legacy.find(x=>!x.used&&x.fp===fingerprint(l.d,tr,l.n,l.kg,l.r))
+      :legacy.find(x=>!x.used&&x.fpST===fingerprintSemTreino(l.d,l.n,l.kg,l.r));
+    if(hit){hit.used=true;already.push(l)}else toAppend.push(l);
+  }
+  return{already,toAppend};
+}
+function syncStatusText(){
+  const n=pendingLogs().length;
+  if(syncBusy)return'Sincronizando com a planilha…';
+  if(syncMsg)return syncMsg;
+  if(!navigator.onLine)return n?`Sem internet. ${n} série(s) pendente(s) guardada(s) no aparelho.`:'Sem internet. O treino continua salvo no aparelho.';
+  if(validToken())return n?`Conectado ao Google. ${n} série(s) pendente(s).`:'Conectado ao Google. Tudo sincronizado.';
+  return n?`${n} série(s) pendente(s). Conecte ao Google para enviar à planilha.`:'Nenhuma série pendente. Conecte ao Google para sincronizar os próximos treinos.';
+}
+function syncCard(){
+  const n=pendingLogs().length;
+  return `<section class="card"><h3>Sincronização com a planilha</h3><p class="dim">Envia as séries registradas para a aba Treinos Anilha da planilha Painel Constância, que alimenta o Painel de Saúde. O treino continua salvo neste aparelho, mesmo offline; a sincronização só acontece com internet e login do Google.</p><p>${esc(syncStatusText())}</p><p class="dim">Séries pendentes: <b>${n}</b></p><button class="btn" style="width:100%" data-act="sync"${syncBusy?' disabled':''}>${validToken()?'Sincronizar agora':'Conectar ao Google'}</button></section>`;
+}
+function updateSyncUI(){if(tab==='ficha')render()}
+function waitGoogle(){
+  return new Promise((resolve,reject)=>{
+    const t0=Date.now();
+    (function check(){
+      if(window.google?.accounts?.oauth2)return resolve();
+      if(Date.now()-t0>10000)return reject(new Error('gis'));
+      setTimeout(check,150);
+    })();
+  });
+}
+async function requestToken(){
+  await waitGoogle();
+  if(!tokenClient){
+    tokenClient=google.accounts.oauth2.initTokenClient({
+      client_id:SYNC_CLIENT_ID,scope:SYNC_SCOPE,
+      callback:resp=>{
+        if(resp.error){tokenWait?.reject(new Error(resp.error));}
+        else{
+          accessToken=resp.access_token;
+          tokenExp=Date.now()+(parseInt(resp.expires_in)||3600)*1000;
+          try{sessionStorage.setItem('anilha:syncToken',JSON.stringify({token:accessToken,exp:tokenExp}))}catch{}
+          tokenWait?.resolve(accessToken);
+        }
+        tokenWait=null;
+      },
+      error_callback:err=>{tokenWait?.reject(new Error(err?.type||'login'));tokenWait=null}
+    });
+  }
+  return new Promise((resolve,reject)=>{tokenWait={resolve,reject};tokenClient.requestAccessToken({prompt:''})});
+}
+function clearToken(){accessToken=null;tokenExp=0;try{sessionStorage.removeItem('anilha:syncToken')}catch{}}
+async function sheetsFetch(path,opts={}){
+  const r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+SYNC_SHEET_ID+path,{
+    ...opts,headers:{Authorization:'Bearer '+validToken(),'Content-Type':'application/json',...(opts.headers||{})}
+  });
+  if(r.status===401){clearToken();throw new Error('auth')}
+  if(!r.ok)throw new Error('http '+r.status);
+  return r.json();
+}
+async function syncNow(manual){
+  if(syncBusy)return;
+  ensureSyncMeta();
+  if(!navigator.onLine){syncMsg='Sem internet. As séries pendentes ficam guardadas no aparelho e sincronizam depois.';updateSyncUI();return}
+  syncBusy=true;syncMsg='';updateSyncUI();
+  try{
+    if(!validToken()){
+      if(!manual){syncBusy=false;updateSyncUI();return}
+      await requestToken();
+    }
+    const got=await sheetsFetch('/values/'+encodeURIComponent(SYNC_RANGE));
+    const{already,toAppend}=planSync(pendingLogs(),got.values||[]);
+    already.forEach(l=>l.synced=true);
+    if(already.length)save();
+    if(toAppend.length){
+      const values=toAppend.map(l=>[l.d,l.tr||treinoDoLog(l),l.n,l.kg,l.r,'','AnilhaProject',l.syncId]);
+      await sheetsFetch('/values/'+encodeURIComponent(SYNC_RANGE)+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{
+        method:'POST',body:JSON.stringify({majorDimension:'ROWS',values})
+      });
+      toAppend.forEach(l=>l.synced=true);save();
+    }
+    const n=pendingLogs().length;
+    syncMsg=n?`Sincronização parcial: ${toAppend.length} série(s) enviada(s), ${already.length} já estava(m) na planilha, ${n} ainda pendente(s).`
+      :`Tudo sincronizado: ${toAppend.length} série(s) enviada(s)${already.length?`, ${already.length} já estava(m) na planilha`:''}.`;
+    if(manual)toast('Sincronização concluída.');
+  }catch(e){
+    syncMsg=e.message==='auth'?'A sessão do Google expirou. Toque em Conectar ao Google para sincronizar de novo. As séries pendentes estão guardadas.'
+      :'Não foi possível sincronizar agora. As séries pendentes estão guardadas no aparelho; tente de novo com internet.';
+    if(manual)toast('Não foi possível sincronizar. Nada foi perdido.');
+  }finally{syncBusy=false;updateSyncUI()}
+}
+window.addEventListener('online',()=>{syncMsg='';if(validToken()&&pendingLogs().length)syncNow(false);else updateSyncUI()});
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',ev=>{
@@ -264,7 +400,7 @@ document.addEventListener('click',ev=>{
     edit:()=>{form={t:b.dataset.t,e:b.dataset.e};pick=null;render();$('form')?.scrollIntoView({block:'center'})},cancel:()=>{form=null;render()},
     edel:()=>{if(confirm('Remover este exercício da ficha?')){tt.exercicios=tt.exercicios.filter(x=>x.id!==b.dataset.e);save();render()}},
     ckmd:()=>ckOut('md'),cktxt:()=>ckOut('txt'),ckcopy:ckCopy,ckclear:()=>{if(confirm('Limpar todos os campos do check-in?')){S.ck={};save();render()}},
-    up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click()
+    up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click(),sync:()=>syncNow(true)
   };
   A[b.dataset.act]?.();
 });
@@ -286,7 +422,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,checkin:vCheckin,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-applyTheme();tab=F()?'treinar':'ficha';render();
+ensureSyncMeta();applyTheme();tab=F()?'treinar':'ficha';render();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
