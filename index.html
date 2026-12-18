@@ -64,6 +64,20 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.btnrow .btn{flex:1}
 .doneex{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)}
 .big{width:100%;padding:16px;font-size:15px}
+.sl{border-top:1px solid var(--bd);padding:10px 0 4px}
+.slhd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;color:var(--dim)}
+.slhd b{font:800 22px 'Barlow Condensed','Arial Narrow',sans-serif;color:var(--dim)}
+.sl.on .slhd b{color:var(--br)}
+.slrow{display:flex;align-items:center;gap:8px}
+.slrow input[type=range]{flex:1;appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0;height:40px;accent-color:var(--br)}
+.slrow input[type=range]::-webkit-slider-runnable-track{height:6px;background:var(--mut)}
+.slrow input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:var(--dim);border:2px solid var(--bg);margin-top:-11px}
+.slrow input[type=range]::-moz-range-track{height:6px;background:var(--mut)}
+.slrow input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--dim);border:2px solid var(--bg)}
+.sl.on input[type=range]::-webkit-slider-thumb{background:var(--br)}
+.sl.on input[type=range]::-moz-range-thumb{background:var(--br)}
+.sl:not(.on) input[type=range]{opacity:.45}
+.sl .lnk{flex:none}
 </style>
 </head>
 <body>
@@ -156,7 +170,34 @@ const simNao=v=>v===true?'Sim':v===false?'Não':'';
 // Alimentação vai como fração 0-1: a coluna C da planilha é formatada como % (80% = 0,8).
 function diarioRow(r){return[r.data,r.peso??'',r.alimentacao===''||r.alimentacao==null?'':r.alimentacao/100,r.dorOmbro??'',r.dorQuadril??'',simNao(r.colica),r.buscopan??'',r.energia??'',r.humor??'',simNao(r.doente),r.obs||'',diarioId(r.data)]}
 // Upsert: acha a linha pelo ID determinístico (coluna L) ou pela data (coluna A).
-function planDiarioUpsert(pending,rows){const data=rows||[];return pending.map(rec=>{let idx=data.findIndex(r=>String(r?.[11]??'').trim()===diarioId(rec.data));if(idx<0)idx=data.findIndex((r,i)=>i>0&&normDate(r?.[0])===rec.data);return{rec,row:idx>=0?idx+1:null}})}
+// Linha nova ocupa a primeira linha sem data e sem ID: as colunas F/J têm
+// checkbox Sim/Não pré-preenchido ("Não") até a linha 1000, e um append
+// pularia para depois desse bloco, deixando linhas sem data no meio.
+function planDiarioUpsert(pending,rows){
+  const data=rows||[],usadas=new Set();
+  const livre=i=>i>0&&!String(data[i]?.[0]??'').trim()&&!String(data[i]?.[11]??'').trim()&&!usadas.has(i);
+  return pending.map(rec=>{
+    let idx=data.findIndex(r=>String(r?.[11]??'').trim()===diarioId(rec.data));
+    if(idx<0)idx=data.findIndex((r,i)=>i>0&&normDate(r?.[0])===rec.data);
+    let novo=false;
+    if(idx<0){idx=data.findIndex((r,i)=>livre(i));novo=idx>=0}
+    if(idx>=0)usadas.add(idx);
+    return{rec,row:idx>=0?idx+1:null,existente:idx>=0?data[idx]:null,novo};
+  });
+}
+// Cólica/Doente são checkbox Sim/Não na planilha: campo não informado no app
+// preserva o que já está na linha (padrão "Não"), em vez de apagar o checkbox.
+// Limpar o dia (registro vazio) volta os dois para "Não".
+function diarioRowFor(rec,existente){
+  const row=diarioRow(rec),vazio=diarioVazio(rec);
+  for(const[i,k]of[[5,'colica'],[9,'doente']]){
+    if(rec[k]===null||rec[k]===undefined){
+      const atual=String(existente?.[i]??'').trim();
+      row[i]=!vazio&&(atual==='Sim'||atual==='Não')?atual:'Não';
+    }
+  }
+  return row;
+}
 async function syncDiariosCom(api,pending){
   if(!pending.length)return{atualizados:0,adicionados:0};
   const got=await api('/values/'+encodeURIComponent("'Registros diários'!A:L"));
@@ -164,13 +205,13 @@ async function syncDiariosCom(api,pending){
   let atualizados=0,adicionados=0;const novos=[];
   for(const p of plan){
     if(p.row){
-      await api('/values/'+encodeURIComponent(`'Registros diários'!A${p.row}:L${p.row}`)+'?valueInputOption=USER_ENTERED',{method:'PUT',body:JSON.stringify({majorDimension:'ROWS',values:[diarioRow(p.rec)]})});
-      p.rec.synced=true;atualizados++;
+      await api('/values/'+encodeURIComponent(`'Registros diários'!A${p.row}:L${p.row}`)+'?valueInputOption=USER_ENTERED',{method:'PUT',body:JSON.stringify({majorDimension:'ROWS',values:[diarioRowFor(p.rec,p.existente)]})});
+      p.rec.synced=true;if(p.novo)adicionados++;else atualizados++;
     }else novos.push(p.rec);
   }
   if(novos.length){
-    await api('/values/'+encodeURIComponent("'Registros diários'!A:L")+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({majorDimension:'ROWS',values:novos.map(diarioRow)})});
-    novos.forEach(r=>r.synced=true);adicionados=novos.length;
+    await api('/values/'+encodeURIComponent("'Registros diários'!A:L")+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({majorDimension:'ROWS',values:novos.map(r=>diarioRowFor(r,null))})});
+    novos.forEach(r=>r.synced=true);adicionados+=novos.length;
   }
   return{atualizados,adicionados};
 }
@@ -308,15 +349,26 @@ function vRegistro(){
   const v=diarioDraft&&diarioDraft.data===diarioSel?diarioDraft:(salvo?diarioParaForm(salvo):{data:diarioSel});
   const num=(k,l,ph)=>`<label class="fl">${l}<input data-dia="${k}" inputmode="decimal" placeholder="${ph}" maxlength="7" value="${esc(v[k]??'')}"></label>`;
   const sim=(k,l)=>`<label class="fl">${l}<select data-dia="${k}"><option value=""${!v[k]?' selected':''}>Não informado</option><option value="sim"${v[k]==='sim'?' selected':''}>Sim</option><option value="nao"${v[k]==='nao'?' selected':''}>Não</option></select></label>`;
+  // Slider opcional: sem valor salvo ele nasce "desligado" (—) e só entra no
+  // registro quando Cris desliza/toca; o botão limpar volta para —.
+  const sl=(k,l,min,max,step,def,suf)=>{
+    const bruto=v[k],on=bruto!==''&&bruto!==null&&bruto!==undefined&&isFinite(parseFloat(bruto));
+    const val=on?parseFloat(bruto):def,teto=Math.max(max,on?Math.ceil(val):max);
+    return `<div class="sl${on?' on':''}" data-sl-wrap="${k}"><div class="slhd"><span>${l}</span><b data-sl-val>${on?String(val).replace('.',',')+suf:'—'}</b></div><div class="slrow"><input type="range" data-sl="${k}" data-on="${on?1:0}" data-def="${def}" data-suf="${suf}" min="${min}" max="${teto}" step="${step}" value="${val}" aria-label="${l}"><button type="button" class="lnk" data-act="dia-sl-clear" data-id="${k}"${on?'':' hidden'}>limpar</button></div></div>`;
+  };
   const r=resumoSemana(S.logs,S.diarios,today()),fmt=x=>x===null?'—':String(x).replace('.',',');
   return syncBanner()+`<div class="row"><h2>Registro do dia</h2></div>
-<p class="dim">Tudo opcional: preencha só o que quiser. Salvar o mesmo dia de novo atualiza o registro.</p>
+<p class="dim">Tudo opcional: preencha só o que quiser. Nos deslizantes, — significa não preencher: deslize para marcar um valor, limpar volta para —. Salvar o mesmo dia de novo atualiza o registro.</p>
 <section class="card"><div class="fg">
 <label class="fl">Data<input type="date" data-dia-data value="${esc(diarioSel)}"></label>
-<div class="g2">${num('peso','Peso (kg)','ex.: 90,5')}${num('alimentacao','Alimentação (%)','0 a 100')}</div>
-<div class="g2">${num('dorOmbro','Dor no ombro (0 a 10)','0 a 10')}${num('dorQuadril','Dor no quadril/perna (0 a 10)','0 a 10')}</div>
-<div class="g2">${sim('colica','Cólica forte')}${num('buscopan','Buscopan (vezes)','ex.: 1')}</div>
-<div class="g2">${num('energia','Energia (0 a 10)','0 a 10')}${num('humor','Humor (0 a 10)','0 a 10')}</div>
+${num('peso','Peso (kg)','ex.: 90,5')}
+${sl('alimentacao','Alimentação',0,100,5,50,'%')}
+${sl('dorOmbro','Dor no ombro',0,10,1,0,'')}
+${sl('dorQuadril','Dor no quadril/perna',0,10,1,0,'')}
+${sim('colica','Cólica forte')}
+${sl('buscopan','Buscopan (vezes)',0,5,1,0,'')}
+${sl('energia','Energia',0,10,1,5,'')}
+${sl('humor','Humor',0,10,1,5,'')}
 ${sim('doente','Doente')}
 <label class="fl">Observação curta<textarea data-dia="obs" rows="2" maxlength="200" placeholder="Opcional">${esc(v.obs??'')}</textarea></label>
 </div>
@@ -332,6 +384,8 @@ ${salvo?'<p style="text-align:center"><button class="lnk bad" data-act="dia-clea
 function salvarDiario(){
   const raw={data:$('[data-dia-data]')?.value||diarioSel};
   document.querySelectorAll('[data-dia]').forEach(el=>raw[el.dataset.dia]=el.value);
+  // Deslizante desligado (—) não entra no registro: campo continua vazio.
+  document.querySelectorAll('[data-sl]').forEach(el=>raw[el.dataset.sl]=el.dataset.on==='1'?el.value:'');
   const{rec,erro}=validarDiario(raw);
   if(erro)return toast(erro);
   if(diarioVazio(rec)&&!S.diarios[rec.data])return toast('Preencha pelo menos um campo para salvar o dia.');
@@ -568,6 +622,7 @@ document.addEventListener('click',ev=>{
     'ses-close':()=>{S.sessao=null;save();render()},
     'ses-cancel':()=>{if(confirm('Descartar esta sessão? As séries do rascunho não serão registradas.')){S.sessao=null;stopTimer();save();render()}},
     'dia-save':salvarDiario,
+    'dia-sl-clear':()=>{const el=document.querySelector(`[data-sl="${id}"]`);if(el)desligarSlider(el)},
     'dia-clear':()=>{if(confirm('Limpar o registro deste dia? A linha na planilha também será limpa na próxima sincronização.')){const{rec}=validarDiario({data:diarioSel});S.diarios[diarioSel]=rec;diarioDraft=null;save();render();if(validToken()&&navigator.onLine)syncNow(false)}},
     up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click(),sync:()=>syncNow(true)
   };
@@ -588,7 +643,27 @@ function capturarDiario(s){
   if(!diarioDraft||diarioDraft.data!==diarioSel)diarioDraft=S.diarios[diarioSel]?diarioParaForm(S.diarios[diarioSel]):{data:diarioSel};
   diarioDraft[s.dataset.dia]=s.value;
 }
-document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}else if(s.dataset.dia!==undefined)capturarDiario(s)});
+function capturarSlider(el){
+  if(!diarioDraft||diarioDraft.data!==diarioSel)diarioDraft=S.diarios[diarioSel]?diarioParaForm(S.diarios[diarioSel]):{data:diarioSel};
+  diarioDraft[el.dataset.sl]=el.dataset.on==='1'?el.value:'';
+}
+function ligarSlider(el){
+  el.dataset.on='1';
+  const wrap=el.closest('[data-sl-wrap]');wrap?.classList.add('on');
+  const val=wrap?.querySelector('[data-sl-val]');if(val)val.textContent=String(el.value).replace('.',',')+(el.dataset.suf||'');
+  const btn=wrap?.querySelector('[data-act="dia-sl-clear"]');if(btn)btn.hidden=false;
+  capturarSlider(el);
+}
+function desligarSlider(el){
+  el.dataset.on='0';el.value=el.dataset.def;
+  const wrap=el.closest('[data-sl-wrap]');wrap?.classList.remove('on');
+  const val=wrap?.querySelector('[data-sl-val]');if(val)val.textContent='—';
+  const btn=wrap?.querySelector('[data-act="dia-sl-clear"]');if(btn)btn.hidden=true;
+  capturarSlider(el);
+}
+// Tocar no deslizante desligado já marca o valor da posição tocada.
+document.addEventListener('pointerdown',ev=>{const s=ev.target;if(s.dataset?.sl!==undefined&&s.dataset.on!=='1')ligarSlider(s)});
+document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}else if(s.dataset.sl!==undefined)ligarSlider(s);else if(s.dataset.dia!==undefined)capturarDiario(s)});
 
 function applyTheme(){document.documentElement.classList.toggle('light',S.tema==='light');$('meta[name=theme-color]').content=S.tema==='light'?'#f7f7f7':'#1b1b1b'}
 function render(){
