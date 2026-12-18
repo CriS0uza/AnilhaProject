@@ -58,6 +58,12 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 .sw input{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:26px;padding:0;border-radius:13px;background:var(--mut);position:relative}
 .sw input::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--dim)}
 .sw input:checked{background:var(--br);border-color:var(--br)}.sw input:checked::after{left:22px;background:var(--brt)}
+.banner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.banner p{margin:.2em 0}.banner .btn{flex:none}
+.bar{height:8px;background:var(--mut);margin:8px 0}.bar i{display:block;height:100%;background:var(--br)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.btnrow .btn{flex:1}
+.doneex{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)}
+.big{width:100%;padding:16px;font-size:15px}
 </style>
 </head>
 <body>
@@ -69,15 +75,15 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <nav>
 <button data-act="go" data-id="treinar">Treinar</button>
 <button data-act="go" data-id="evolucao">Evolução</button>
-<button data-act="go" data-id="checkin">Check-in</button>
+<button data-act="go" data-id="registro">Registro</button>
 <button data-act="go" data-id="ficha">Ficha</button>
 </nav>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
-const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{}});
-let S;try{S={...def(),...JSON.parse(localStorage.getItem(K))}}catch{S=def()}
-let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide;
+const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null});
+let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
+let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide,quick=false,diarioSel=null,diarioDraft=null;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{toast('Sem espaço para salvar. Exporte um backup.')}};
 const uid=()=>Math.random().toString(36).slice(2,9);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -112,13 +118,138 @@ function sessions(k){const m={};for(const l of S.logs)if(l.k===k)(m[l.d]??=[]).p
 const e1rm=l=>l.r>1?l.kg*(1+l.r/30):l.kg;
 const MET={max:['Carga máx.','kg',a=>Math.max(...a.map(l=>l.kg))],vol:['Volume','kg',a=>a.reduce((s,l)=>s+l.kg*l.r,0)],rm:['1RM estimado','kg',a=>Math.max(...a.map(e1rm))],rep:['Repetições','reps',a=>Math.max(...a.map(l=>l.r))]};
 
+/* ---------- lógica pura (sessão, registro do dia, migração) ---------- */
+/*LOGIC-START*/
+function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.max(1,n)):3}
+function lastSets(logs,k){let best=null;for(const l of logs)if(l.k===k&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best).sort((a,b)=>a.t-b.t)}}
+// Carga/reps da série i: mesma série da última vez; se não houver, a última série dela.
+function prefillSet(logs,k,i,repsPlan){const{sets}=lastSets(logs,k);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
+function iniciarSessao(treino,data,id){return{id,treinoId:treino.id,treinoNome:treino.nome,data,iniciadoEm:Date.now(),finalizadaEm:null,logIds:[],atual:treino.exercicios[0]?.id??null,exercicios:treino.exercicios.map(e=>({id:e.id,nome:e.nome,grupo:e.grupo||'Outros',planejadas:parseSeries(e.series),reps:e.reps,descanso:e.descanso||0,obs:e.obs||'',status:'pendente',extra:0,sets:[]}))}}
+const sesEx=(s,id)=>s.exercicios.find(e=>e.id===id);
+function sesAtual(s){return sesEx(s,s.atual)||s.exercicios.find(e=>e.status==='pendente')||null}
+function sesAvancar(s){const i=s.exercicios.findIndex(e=>e.id===s.atual);const nx=s.exercicios.slice(i+1).find(e=>e.status==='pendente')||s.exercicios.find(e=>e.status==='pendente');s.atual=nx?nx.id:null;return nx||null}
+function concluirSerie(s,id,kg,r){const e=sesEx(s,id);if(!e||s.finalizadaEm)return null;e.sets.push({kg,r});if(e.sets.length>=e.planejadas+e.extra){e.status='concluido';sesAvancar(s)}return e}
+function concluirExercicio(s,id){const e=sesEx(s,id);if(!e||s.finalizadaEm)return null;e.status='concluido';if(s.atual===id)sesAvancar(s);return e}
+function pularExercicio(s,id){const i=s.exercicios.findIndex(e=>e.id===id);if(i<0||s.finalizadaEm)return null;const[e]=s.exercicios.splice(i,1);e.status='pulado';s.exercicios.push(e);if(s.atual===id){s.atual=null;sesAvancar(s)}return e}
+function reabrirExercicio(s,id){const e=sesEx(s,id);if(!e||s.finalizadaEm)return null;e.status='pendente';s.atual=id;return e}
+function resumoSessao(s){let series=0,volume=0,ex=0;for(const e of s.exercicios){if(e.sets.length)ex++;series+=e.sets.length;volume+=e.sets.reduce((a,x)=>a+x.kg*x.r,0)}return{exercicios:ex,series,volume:Math.round(volume*10)/10}}
+// Só aqui o rascunho vira registro definitivo. Finalizar de novo não duplica.
+function finalizarSessao(s,logs,makeId,makeSyncId,agora){if(!s||s.finalizadaEm)return{jaFinalizada:true,criados:0};let t=agora||Date.now(),criados=0;for(const e of s.exercicios)for(const x of e.sets){const l={id:makeId(),k:norm(e.nome),n:e.nome,d:s.data,kg:x.kg,r:x.r,t:t++,tr:s.treinoNome,syncId:makeSyncId(),synced:false};logs.push(l);s.logIds.push(l.id);criados++}s.finalizadaEm=agora||Date.now();return{jaFinalizada:false,criados}}
+const normDate=v=>{v=String(v??'').trim();let m=v.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:v};
+const DIA_RANGES={peso:[20,400,'Peso'],alimentacao:[0,100,'Alimentação'],dorOmbro:[0,10,'Dor no ombro'],dorQuadril:[0,10,'Dor no quadril/perna'],buscopan:[0,99,'Buscopan'],energia:[0,10,'Energia'],humor:[0,10,'Humor']};
+function validarDiario(raw){
+  const data=String(raw.data||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(data)||isNaN(Date.parse(data+'T00:00:00Z')))return{erro:'Informe a data do registro.'};
+  const rec={data,peso:'',alimentacao:'',dorOmbro:'',dorQuadril:'',colica:null,buscopan:'',energia:'',humor:'',doente:null,obs:String(raw.obs||'').trim().slice(0,200),synced:false};
+  for(const k in DIA_RANGES){
+    const v=String(raw[k]??'').trim();if(!v)continue;
+    const n=parseFloat(v.replace(',','.')),[lo,hi,nome]=DIA_RANGES[k];
+    if(!isFinite(n)||n<lo||n>hi)return{erro:`${nome}: informe um valor entre ${lo} e ${hi}, ou deixe vazio.`};
+    rec[k]=k==='buscopan'?Math.round(n):Math.round(n*10)/10;
+  }
+  for(const k of['colica','doente']){const v=raw[k];rec[k]=v===true||v==='sim'?true:v===false||v==='nao'?false:null}
+  return{rec};
+}
+const diarioVazio=r=>['peso','alimentacao','dorOmbro','dorQuadril','buscopan','energia','humor'].every(k=>r[k]==='')&&r.colica===null&&r.doente===null&&!r.obs;
+const diarioId=data=>'dia-'+data;
+const simNao=v=>v===true?'Sim':v===false?'Não':'';
+// Alimentação vai como fração 0-1: a coluna C da planilha é formatada como % (80% = 0,8).
+function diarioRow(r){return[r.data,r.peso??'',r.alimentacao===''||r.alimentacao==null?'':r.alimentacao/100,r.dorOmbro??'',r.dorQuadril??'',simNao(r.colica),r.buscopan??'',r.energia??'',r.humor??'',simNao(r.doente),r.obs||'',diarioId(r.data)]}
+// Upsert: acha a linha pelo ID determinístico (coluna L) ou pela data (coluna A).
+function planDiarioUpsert(pending,rows){const data=rows||[];return pending.map(rec=>{let idx=data.findIndex(r=>String(r?.[11]??'').trim()===diarioId(rec.data));if(idx<0)idx=data.findIndex((r,i)=>i>0&&normDate(r?.[0])===rec.data);return{rec,row:idx>=0?idx+1:null}})}
+async function syncDiariosCom(api,pending){
+  if(!pending.length)return{atualizados:0,adicionados:0};
+  const got=await api('/values/'+encodeURIComponent("'Registros diários'!A:L"));
+  const plan=planDiarioUpsert(pending,got.values||[]);
+  let atualizados=0,adicionados=0;const novos=[];
+  for(const p of plan){
+    if(p.row){
+      await api('/values/'+encodeURIComponent(`'Registros diários'!A${p.row}:L${p.row}`)+'?valueInputOption=USER_ENTERED',{method:'PUT',body:JSON.stringify({majorDimension:'ROWS',values:[diarioRow(p.rec)]})});
+      p.rec.synced=true;atualizados++;
+    }else novos.push(p.rec);
+  }
+  if(novos.length){
+    await api('/values/'+encodeURIComponent("'Registros diários'!A:L")+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({majorDimension:'ROWS',values:novos.map(diarioRow)})});
+    novos.forEach(r=>r.synced=true);adicionados=novos.length;
+  }
+  return{atualizados,adicionados};
+}
+const dISO=dt=>dt.toISOString().slice(0,10);
+function dAdd(data,n){const d=new Date(data+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return dISO(d)}
+function semanaDe(hoje){const d=new Date(hoje+'T00:00:00Z');const seg=dAdd(hoje,-((d.getUTCDay()+6)%7));return[seg,dAdd(seg,6)]}
+function resumoSemana(logs,diarios,hoje){
+  const[seg,dom]=semanaDe(hoje),todos=Object.values(diarios||{});
+  const media=vals=>vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length*10)/10:null;
+  const numDe=(arr,k)=>arr.map(r=>r[k]).filter(v=>typeof v==='number'&&isFinite(v));
+  const ult7=todos.filter(r=>r.data>=dAdd(hoje,-6)&&r.data<=hoje),sem=todos.filter(r=>r.data>=seg&&r.data<=dom);
+  return{peso7:media(numDe(ult7,'peso')),pesoDias:numDe(ult7,'peso').length,
+    treinos:new Set(logs.filter(l=>l.d>=seg&&l.d<=dom).map(l=>l.d)).size,
+    alimentacao:media(numDe(sem,'alimentacao')),dorOmbro:media(numDe(sem,'dorOmbro')),dorQuadril:media(numDe(sem,'dorQuadril')),seg,dom};
+}
+// Backup antigo (sem diarios/sessao) e estado antigo entram com defaults; ck antigo é mantido e ignorado.
+function normalizeState(d){
+  const s={...def(),...(d&&typeof d==='object'?d:{})};
+  if(!Array.isArray(s.fichas))s.fichas=[];if(!Array.isArray(s.logs))s.logs=[];if(!Array.isArray(s.custom))s.custom=[];
+  if(!s.ck||typeof s.ck!=='object')s.ck={};
+  if(!s.diarios||typeof s.diarios!=='object'){s.diarios={}}
+  if(Array.isArray(s.diarios)){const o={};for(const r of s.diarios)if(r?.data)o[r.data]=r;s.diarios=o}
+  for(const k in s.diarios){const r=s.diarios[k];if(r&&typeof r==='object'){r.data=r.data||k;if(r.synced===undefined)r.synced=false}else delete s.diarios[k]}
+  if(!s.sessao||typeof s.sessao!=='object'||!Array.isArray(s.sessao.exercicios))s.sessao=null;
+  return s;
+}
+/*LOGIC-END*/
+
 /* ---------- Treinar ---------- */
 function vTreinar(){
+  let h=syncBanner();
+  if(S.sessao)return h+(S.sessao.finalizadaEm?vResumoSessao():vSessao());
   const f=F();
-  if(!f||!f.treinos.length)return empty('Sem ficha ativa','Cadastre o treino que o seu personal passou.','Cadastrar ficha','ficha');
+  if(!f||!f.treinos.length)return h+empty('Sem ficha ativa','Cadastre o treino que o seu personal passou.','Cadastrar ficha','ficha');
   const t=curTreino(f);
-  return `<div class="chips">${f.treinos.map(x=>`<button class="chip${x.id===t.id?' on':''}" data-act="pick" data-id="${x.id}">${esc(x.nome)}</button>`).join('')}</div>`+
-    (t.exercicios.length?groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(card).join('')).join(''):empty('Treino vazio','Adicione os exercícios na aba Ficha.','Abrir ficha','ficha'));
+  h+=`<div class="chips">${f.treinos.map(x=>`<button class="chip${x.id===t.id?' on':''}" data-act="pick" data-id="${x.id}">${esc(x.nome)}</button>`).join('')}</div>`;
+  if(!t.exercicios.length)return h+empty('Treino vazio','Adicione os exercícios na aba Ficha.','Abrir ficha','ficha');
+  if(quick)return h+`<p class="dim">Registro rápido, sem sessão guiada. <button class="lnk" data-act="quick">Voltar ao modo sessão</button></p>`+
+    groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(card).join('')).join('');
+  return h+`<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span class="dim">${t.exercicios.length} exercício(s)</span></div>
+<p class="dim">${t.exercicios.map(e=>esc(e.nome)).join(' · ')}</p>
+<button class="btn big" data-act="ses-start">Iniciar treino</button>
+<p class="dim" style="text-align:center"><button class="lnk" data-act="quick">Registro rápido (sem sessão)</button></p></section>`;
+}
+function vSessao(){
+  const s=S.sessao,atual=sesAtual(s),feitos=s.exercicios.filter(e=>e.status==='concluido').length,total=s.exercicios.length;
+  const r=resumoSessao(s);
+  let h=`<section class="card"><div class="hd"><h3>${esc(s.treinoNome)}</h3><span class="dim">${fd(s.data)}</span></div>
+<p class="dim">${feitos} de ${total} exercício(s) concluído(s) · ${r.series} série(s) no rascunho</p>
+<div class="bar" role="progressbar" aria-valuenow="${feitos}" aria-valuemax="${total}"><i style="width:${total?Math.round(feitos/total*100):0}%"></i></div>
+<p class="dim">Sessão salva neste aparelho: pode fechar o app e retomar depois. As séries só viram registro ao finalizar.</p></section>`;
+  if(atual)h+=cardSessao(atual);
+  else h+=`<section class="card"><h3>Todos os exercícios resolvidos</h3><p class="dim">Confira os concluídos e finalize o treino, ou reabra um exercício para corrigir.</p></section>`;
+  const pend=s.exercicios.filter(e=>e.status==='pendente'&&e!==atual);
+  if(pend.length)h+=`<section class="card"><h3>A seguir</h3>${pend.map(e=>`<div class="doneex"><span>${esc(e.nome)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span></div>`).join('')}</section>`;
+  const conc=s.exercicios.filter(e=>e.status==='concluido');
+  if(conc.length)h+=`<section class="card"><h3>Concluídos</h3>${conc.map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b><br><span class="dim">${e.sets.length?e.sets.map(x=>`${x.kg}×${x.r}`).join(' · '):'sem séries'}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Desfazer</button></div>`).join('')}</section>`;
+  const pul=s.exercicios.filter(e=>e.status==='pulado');
+  if(pul.length)h+=`<section class="card"><h3>Pulados</h3>${pul.map(e=>`<div class="doneex"><span>${esc(e.nome)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Fazer agora</button></div>`).join('')}</section>`;
+  return h+`<button class="btn big" data-act="ses-finish">Finalizar treino</button>
+<p style="text-align:center"><button class="lnk bad" data-act="ses-cancel">Cancelar e descartar sessão</button></p>`;
+}
+function cardSessao(e){
+  const k=norm(e.nome),ult=lastSets(S.logs,k),i=e.sets.length,alvo=e.planejadas+e.extra,p=prefillSet(S.logs,k,i,e.reps);
+  return `<section class="card"><div class="hd"><h3>${esc(e.nome)}</h3><span class="dim">${alvo}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}</span></div>
+${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
+<p class="dim">${ult.data?`Última vez (${fd(ult.data)}): ${ult.sets.map(l=>`${l.kg}×${l.r}`).join(' · ')}`:'Primeira vez neste exercício'}</p>
+<p><b>Série ${Math.min(i+1,alvo)} de ${alvo}</b>${e.extra?` <span class="dim">(${e.extra} extra)</span>`:''}</p>
+<div class="sets">${e.sets.map((x,j)=>`<button class="set" data-act="ses-del-set" data-i="${j}" aria-label="Remover série ${j+1} do rascunho">${j+1}ª: ${fk(x.kg)} × ${x.r} ✕</button>`).join('')}</div>
+<div class="in"><input data-ses-kg inputmode="decimal" placeholder="kg (0 = corporal)" aria-label="Carga em kg" value="${p.kg}"><input data-ses-r inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${p.r}"><button class="btn" data-act="ses-set">Concluir série</button></div>
+<div class="btnrow"><button class="btn ghost sm" data-act="ses-extra">+ Série extra</button><button class="btn ghost sm" data-act="ses-skip">Pular exercício</button><button class="btn ghost sm" data-act="ses-done-ex">Concluir exercício</button></div></section>`;
+}
+function vResumoSessao(){
+  const s=S.sessao,r=resumoSessao(s);
+  return `<section class="card"><h3>Treino finalizado</h3>
+<div class="stats"><div><span class="dim">Exercícios</span><b>${r.exercicios}</b></div><div><span class="dim">Séries</span><b>${r.series}</b></div><div><span class="dim">Volume</span><b>${String(r.volume).replace('.',',')} kg</b></div></div>
+${s.exercicios.filter(e=>e.sets.length).map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b><br><span class="dim">${e.sets.map(x=>`${x.kg}×${x.r}`).join(' · ')}</span></span></div>`).join('')}
+<p class="dim">Registrado no histórico${pendingLogs().length?' e aguardando sincronização (veja o card de conexão acima).':'.'}</p>
+<button class="btn big" data-act="ses-close">Fechar resumo</button></section>`;
 }
 function card(e){
   const k=norm(e.nome),ss=sessions(k),td=ss[today()]||[],prev=Object.keys(ss).filter(d=>d<today()).sort().pop(),pl=prev?ss[prev]:[];
@@ -168,47 +299,46 @@ function chart(p,u){
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de evolução em ${u}">${grid}<polyline points="${p.map((x,i)=>X(i)+','+Y(x[1])).join(' ')}"/>${p.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[1])}" r="3"/>`).join('')}<text x="${L}" y="${H-6}">${fd(p[0][0])}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fd(p.at(-1)[0])}</text></svg>`;
 }
 
-/* ---------- Check-in semanal ---------- */
-const wk=()=>{const d=new Date(),m=new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7),e=new Date(m.getFullYear(),m.getMonth(),m.getDate()+6),f=x=>x.toLocaleDateString('sv');return[f(m),f(e)]};
+/* ---------- Registro do dia ---------- */
 const fdy=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
-const CKR={peso:[20,400],feitos:[0,14],plan:[0,14],adesao:[0,100],dorO:[0,10],dorQ:[0,10],colica:[0,7],busc:[0,99],energia:[0,10],humor:[0,10]};
-const CKN={peso:'Peso',feitos:'Treinos feitos',plan:'Treinos planejados',adesao:'Adesão à alimentação',dorO:'Dor no ombro',dorQ:'Dor no quadril/perna',colica:'Dias com cólica forte',busc:'Vezes que usou Buscopan',energia:'Energia',humor:'Humor'};
-const ci=(k,l,ph)=>`<label class="fl">${l}<input data-ck="${k}" inputmode="decimal" placeholder="${ph}" maxlength="6" value="${esc(S.ck?.[k])}"></label>`;
-const ct=(k,l)=>`<label class="fl">${l}<textarea data-ck="${k}" rows="2" maxlength="300">${esc(S.ck?.[k])}</textarea></label>`;
-function vCheckin(){
-  const[a,b]=wk();
-  return `<div class="row"><h2>Check-in semanal</h2></div><p class="dim">Semana de ${fdy(a)} a ${fdy(b)}. O rascunho fica salvo no aparelho até você limpar.</p>
-<section class="card"><h3>Corpo e treino</h3><div class="fg">${ci('peso','Peso (média de 2 a 3 pesagens, de manhã), kg','ex.: 70,5')}<div class="g2">${ci('feitos','Treinos feitos','ex.: 4')}${ci('plan','Treinos planejados','ex.: 5')}</div>${ci('adesao','Adesão à alimentação (%)','0 a 100')}</div></section>
-<section class="card"><h3>Dor e cólica</h3><div class="fg"><div class="g2">${ci('dorO','Dor no ombro (0 a 10)','0 a 10')}${ci('dorQ','Dor no quadril/perna (0 a 10)','0 a 10')}</div><div class="g2">${ci('colica','Dias com cólica forte','ex.: 2')}${ci('busc','Vezes que usou Buscopan','ex.: 3')}</div></div></section>
-<section class="card"><h3>Energia e humor</h3><div class="fg"><div class="g2">${ci('energia','Energia (0 a 10)','0 a 10')}${ci('humor','Humor (0 a 10)','0 a 10')}</div></div></section>
-<section class="card"><h3>Balanço da semana</h3><div class="fg">${ct('vitoria','Uma vitória da semana')}${ct('atrapalhou','O que atrapalhou')}</div></section>
-<section class="card"><h3>Relatório</h3><p class="dim">Gera só este check-in, separado do backup do app.</p><div class="g2"><button class="btn" data-act="ckmd">Baixar .md</button><button class="btn" data-act="cktxt">Baixar .txt</button><button class="btn ghost" data-act="ckcopy">Copiar texto</button><button class="btn ghost" data-act="ckclear">Limpar campos</button></div></section>`;
+const diarioParaForm=r=>({...r,colica:r.colica===true?'sim':r.colica===false?'nao':'',doente:r.doente===true?'sim':r.doente===false?'nao':''});
+function vRegistro(){
+  if(!diarioSel)diarioSel=today();
+  const salvo=S.diarios[diarioSel];
+  const v=diarioDraft&&diarioDraft.data===diarioSel?diarioDraft:(salvo?diarioParaForm(salvo):{data:diarioSel});
+  const num=(k,l,ph)=>`<label class="fl">${l}<input data-dia="${k}" inputmode="decimal" placeholder="${ph}" maxlength="7" value="${esc(v[k]??'')}"></label>`;
+  const sim=(k,l)=>`<label class="fl">${l}<select data-dia="${k}"><option value=""${!v[k]?' selected':''}>Não informado</option><option value="sim"${v[k]==='sim'?' selected':''}>Sim</option><option value="nao"${v[k]==='nao'?' selected':''}>Não</option></select></label>`;
+  const r=resumoSemana(S.logs,S.diarios,today()),fmt=x=>x===null?'—':String(x).replace('.',',');
+  return syncBanner()+`<div class="row"><h2>Registro do dia</h2></div>
+<p class="dim">Tudo opcional: preencha só o que quiser. Salvar o mesmo dia de novo atualiza o registro.</p>
+<section class="card"><div class="fg">
+<label class="fl">Data<input type="date" data-dia-data value="${esc(diarioSel)}"></label>
+<div class="g2">${num('peso','Peso (kg)','ex.: 90,5')}${num('alimentacao','Alimentação (%)','0 a 100')}</div>
+<div class="g2">${num('dorOmbro','Dor no ombro (0 a 10)','0 a 10')}${num('dorQuadril','Dor no quadril/perna (0 a 10)','0 a 10')}</div>
+<div class="g2">${sim('colica','Cólica forte')}${num('buscopan','Buscopan (vezes)','ex.: 1')}</div>
+<div class="g2">${num('energia','Energia (0 a 10)','0 a 10')}${num('humor','Humor (0 a 10)','0 a 10')}</div>
+${sim('doente','Doente')}
+<label class="fl">Observação curta<textarea data-dia="obs" rows="2" maxlength="200" placeholder="Opcional">${esc(v.obs??'')}</textarea></label>
+</div>
+<p class="dim">${salvo?(salvo.synced?'Este dia já está na planilha. Editar e salvar atualiza a mesma linha.':'Este dia está salvo no aparelho, aguardando sincronização.'):'Nada salvo para este dia ainda.'}</p>
+<button class="btn big" data-act="dia-save">Salvar registro do dia</button>
+${salvo?'<p style="text-align:center"><button class="lnk bad" data-act="dia-clear">Limpar este dia</button></p>':''}
+</section>
+<section class="card"><h3>Resumo da semana</h3>
+<p class="dim">Semana de ${fdy(r.seg)} a ${fdy(r.dom)} (segunda a domingo).</p>
+<div class="stats"><div><span class="dim">Peso médio (7 dias)</span><b>${r.peso7===null?'—':fmt(r.peso7)+' kg'}</b></div><div><span class="dim">Treinos na semana</span><b>${r.treinos}</b></div><div><span class="dim">Alimentação média</span><b>${r.alimentacao===null?'—':fmt(r.alimentacao)+'%'}</b></div></div>
+<p class="dim">Dor média na semana: ombro ${fmt(r.dorOmbro)} · quadril/perna ${fmt(r.dorQuadril)}${r.pesoDias?` · peso em ${r.pesoDias} dia(s) nos últimos 7`:''}</p></section>`;
 }
-function ckReport(ext){
-  const c=S.ck||{},v={};
-  for(const k in CKR){
-    const raw=String(c[k]??'').trim();if(!raw){v[k]='—';continue}
-    const n=num(raw);
-    if(!(n>=CKR[k][0]&&n<=CKR[k][1])){toast(`${CKN[k]}: informe um valor entre ${CKR[k][0]} e ${CKR[k][1]}.`);return null}
-    v[k]=String(n).replace('.',',');
-  }
-  const t=x=>String(x??'').replace(/\s*\n+\s*/g,' ').trim()||'—',[a,b]=wk();
-  const rows=[
-    ['Peso (média de 2 a 3 pesagens, de manhã)',v.peso==='—'?'—':v.peso+' kg'],
-    ['Treinos feitos / planejados',`${v.feitos} / ${v.plan}`],
-    ['Adesão à alimentação',v.adesao==='—'?'—':v.adesao+'%'],
-    ['Dor 0 a 10 (ombro / quadril-perna)',`${v.dorO} / ${v.dorQ}`],
-    ['Cólica forte (dias) / Buscopan (vezes)',`${v.colica} / ${v.busc}`],
-    ['Energia / humor (0 a 10)',`${v.energia} / ${v.humor}`],
-    ['Uma vitória da semana',t(c.vitoria)],
-    ['O que atrapalhou',t(c.atrapalhou)]];
-  return ext==='md'
-    ?`# Check-in semanal\n\n**Semana:** ${fdy(a)} a ${fdy(b)}\n\n`+rows.map(([l,x])=>`- **${l}:** ${x}`).join('\n')+'\n'
-    :`CHECK-IN SEMANAL\nSemana: ${fdy(a)} a ${fdy(b)}\n\n`+rows.map(([l,x])=>`${l}: ${x}`).join('\n')+'\n';
+function salvarDiario(){
+  const raw={data:$('[data-dia-data]')?.value||diarioSel};
+  document.querySelectorAll('[data-dia]').forEach(el=>raw[el.dataset.dia]=el.value);
+  const{rec,erro}=validarDiario(raw);
+  if(erro)return toast(erro);
+  if(diarioVazio(rec)&&!S.diarios[rec.data])return toast('Preencha pelo menos um campo para salvar o dia.');
+  S.diarios[rec.data]=rec;diarioSel=rec.data;diarioDraft=null;save();render();
+  toast('Registro do dia salvo.');
+  if(validToken()&&navigator.onLine)syncNow(false);
 }
-function baixar(nome,txt,tipo){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:tipo+';charset=utf-8'}));a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function ckOut(ext){const r=ckReport(ext);if(r)baixar(`checkin-semanal-${wk()[0]}.${ext}`,r,ext==='md'?'text/markdown':'text/plain')}
-function ckCopy(){const r=ckReport('txt');if(!r)return;if(!navigator.clipboard)return toast('Copiar não é suportado aqui. Use Baixar.');navigator.clipboard.writeText(r).then(()=>toast('Relatório copiado.')).catch(()=>toast('Não foi possível copiar. Use Baixar.'))}
 
 /* ---------- Ficha ---------- */
 function vFicha(){
@@ -242,7 +372,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S={...def(),...d};ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -268,10 +398,13 @@ function ensureSyncMeta(){
     if(l.synced===undefined){l.synced=false;changed=true}
     if(!l.tr){const tr=treinoDoLog(l);if(tr){l.tr=tr;changed=true}}
   }
+  for(const k in S.diarios)if(S.diarios[k].synced===undefined){S.diarios[k].synced=false;changed=true}
   if(changed)save();
 }
 const pendingLogs=()=>S.logs.filter(l=>!l.synced).sort((a,b)=>(a.t||0)-(b.t||0));
-const normDate=v=>{v=String(v??'').trim();let m=v.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:v};
+const pendingDiarios=()=>Object.values(S.diarios).filter(r=>!r.synced).sort((a,b)=>a.data<b.data?-1:1);
+const pendingTotal=()=>pendingLogs().length+pendingDiarios().length;
+const pendText=()=>{const a=pendingLogs().length,b=pendingDiarios().length;return[a?a+' série(s)':'',b?b+' dia(s)':''].filter(Boolean).join(' e ')||'nada'};
 const normNum=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?String(n):String(v??'').trim()};
 const fingerprint=(d,tr,n,kg,r)=>[normDate(d),norm(tr||''),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
 const fingerprintSemTreino=(d,n,kg,r)=>[normDate(d),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
@@ -295,18 +428,29 @@ function planSync(pending,rows){
   return{already,toAppend};
 }
 function syncStatusText(){
-  const n=pendingLogs().length;
+  const n=pendingTotal();
   if(syncBusy)return'Sincronizando com a planilha…';
   if(syncMsg)return syncMsg;
-  if(!navigator.onLine)return n?`Sem internet. ${n} série(s) pendente(s) guardada(s) no aparelho.`:'Sem internet. O treino continua salvo no aparelho.';
-  if(validToken())return n?`Conectado ao Google. ${n} série(s) pendente(s).`:'Conectado ao Google. Tudo sincronizado.';
-  return n?`${n} série(s) pendente(s). Conecte ao Google para enviar à planilha.`:'Nenhuma série pendente. Conecte ao Google para sincronizar os próximos treinos.';
+  if(!navigator.onLine)return n?`Sem internet. Pendente(s): ${pendText()}, guardado(s) no aparelho.`:'Sem internet. Tudo continua salvo no aparelho.';
+  if(validToken())return n?`Conectado ao Google. Pendente(s): ${pendText()}.`:'Conectado ao Google. Tudo sincronizado.';
+  return n?`Pendente(s): ${pendText()}. Conecte ao Google para enviar à planilha.`:'Nada pendente. Conecte ao Google para sincronizar treinos e registros do dia.';
+}
+const syncBtnLabel=()=>validToken()?'Sincronizar agora':'Conectar ao Google';
+const syncCounts=()=>`Séries pendentes: ${pendingLogs().length} · Dias pendentes: ${pendingDiarios().length}`;
+// Banner de conexão: visível ao abrir (Treinar) e no Registro do dia, um toque.
+function syncBanner(){
+  return `<section class="card banner"><div><h3>Conexão com a planilha</h3><p data-sync-status>${esc(syncStatusText())}</p><p class="dim" data-sync-counts>${syncCounts()}</p></div><button class="btn" data-act="sync" data-sync-btn${syncBusy?' disabled':''}>${syncBtnLabel()}</button></section>`;
 }
 function syncCard(){
-  const n=pendingLogs().length;
-  return `<section class="card"><h3>Sincronização com a planilha</h3><p class="dim">Envia as séries registradas para a aba Treinos Anilha da planilha Painel Constância, que alimenta o Painel de Saúde. O treino continua salvo neste aparelho, mesmo offline; a sincronização só acontece com internet e login do Google.</p><p>${esc(syncStatusText())}</p><p class="dim">Séries pendentes: <b>${n}</b></p><button class="btn" style="width:100%" data-act="sync"${syncBusy?' disabled':''}>${validToken()?'Sincronizar agora':'Conectar ao Google'}</button></section>`;
+  return `<section class="card"><h3>Sincronização com a planilha</h3><p class="dim">Envia as séries para a aba Treinos Anilha e os registros do dia para a aba Registros diários da planilha Painel Constância, que alimenta o Painel de Saúde. Tudo continua salvo neste aparelho, mesmo offline; a sincronização só acontece com internet e login do Google.</p><p data-sync-status>${esc(syncStatusText())}</p><p class="dim" data-sync-counts>${syncCounts()}</p><button class="btn" style="width:100%" data-act="sync" data-sync-btn${syncBusy?' disabled':''}>${syncBtnLabel()}</button></section>`;
 }
-function updateSyncUI(){if(tab==='ficha')render()}
+// Atualiza só os nós de sincronização, sem renderizar a tela: não apaga o que
+// o usuário está digitando (sessão, registro do dia, ficha).
+function updateSyncUI(){
+  document.querySelectorAll('[data-sync-status]').forEach(el=>el.textContent=syncStatusText());
+  document.querySelectorAll('[data-sync-counts]').forEach(el=>el.textContent=syncCounts());
+  document.querySelectorAll('[data-sync-btn]').forEach(el=>{el.textContent=syncBtnLabel();el.disabled=syncBusy});
+}
 function waitGoogle(){
   return new Promise((resolve,reject)=>{
     const t0=Date.now();
@@ -349,35 +493,48 @@ async function sheetsFetch(path,opts={}){
 async function syncNow(manual){
   if(syncBusy)return;
   ensureSyncMeta();
-  if(!navigator.onLine){syncMsg='Sem internet. As séries pendentes ficam guardadas no aparelho e sincronizam depois.';updateSyncUI();return}
+  if(!navigator.onLine){syncMsg='Sem internet. Treinos e registros do dia pendentes ficam guardados no aparelho e sincronizam depois.';updateSyncUI();return}
+  if(!validToken()&&!manual){updateSyncUI();return}
   syncBusy=true;syncMsg='';updateSyncUI();
+  const partes=[];let erros=0,authErro=false;
   try{
-    if(!validToken()){
-      if(!manual){syncBusy=false;updateSyncUI();return}
-      await requestToken();
-    }
+    if(!validToken())await requestToken();
+  }catch(e){
+    syncMsg='Não foi possível conectar ao Google agora. Nada foi perdido; tente de novo.';
+    if(manual)toast('Não foi possível conectar. Nada foi perdido.');
+    syncBusy=false;updateSyncUI();return;
+  }
+  // 1) Treinos pendentes (append com dedupe por ID + fingerprint).
+  try{
     const got=await sheetsFetch('/values/'+encodeURIComponent(SYNC_RANGE));
     const{already,toAppend}=planSync(pendingLogs(),got.values||[]);
     already.forEach(l=>l.synced=true);
-    if(already.length)save();
     if(toAppend.length){
       const values=toAppend.map(l=>[l.d,l.tr||treinoDoLog(l),l.n,l.kg,l.r,'','AnilhaProject',l.syncId]);
       await sheetsFetch('/values/'+encodeURIComponent(SYNC_RANGE)+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{
         method:'POST',body:JSON.stringify({majorDimension:'ROWS',values})
       });
-      toAppend.forEach(l=>l.synced=true);save();
+      toAppend.forEach(l=>l.synced=true);
     }
-    const n=pendingLogs().length;
-    syncMsg=n?`Sincronização parcial: ${toAppend.length} série(s) enviada(s), ${already.length} já estava(m) na planilha, ${n} ainda pendente(s).`
-      :`Tudo sincronizado: ${toAppend.length} série(s) enviada(s)${already.length?`, ${already.length} já estava(m) na planilha`:''}.`;
-    if(manual)toast('Sincronização concluída.');
-  }catch(e){
-    syncMsg=e.message==='auth'?'A sessão do Google expirou. Toque em Conectar ao Google para sincronizar de novo. As séries pendentes estão guardadas.'
-      :'Não foi possível sincronizar agora. As séries pendentes estão guardadas no aparelho; tente de novo com internet.';
-    if(manual)toast('Não foi possível sincronizar. Nada foi perdido.');
-  }finally{syncBusy=false;updateSyncUI()}
+    if(already.length||toAppend.length){save();partes.push(`${toAppend.length} série(s) enviada(s)${already.length?`, ${already.length} já estava(m) na planilha`:''}`)}
+  }catch(e){erros++;if(e.message==='auth')authErro=true;save()}
+  // 2) Registros do dia pendentes (upsert por ID dia-AAAA-MM-DD ou data).
+  if(validToken()){
+    try{
+      const r=await syncDiariosCom(sheetsFetch,pendingDiarios());
+      save();
+      if(r.atualizados||r.adicionados)partes.push(`${r.adicionados} dia(s) novo(s) e ${r.atualizados} atualizado(s) na planilha`);
+    }catch(e){erros++;if(e.message==='auth')authErro=true;save()}
+  }
+  const n=pendingTotal();
+  syncMsg=authErro?'A sessão do Google expirou. Toque em Conectar ao Google para sincronizar de novo. O que está pendente segue guardado no aparelho.'
+    :erros?`Não foi possível sincronizar tudo agora. Pendente(s): ${pendText()}, guardado(s) no aparelho; tente de novo com internet.`
+    :n?`Sincronização parcial: ${partes.join('; ')}. Ainda pendente(s): ${pendText()}.`
+    :`Tudo sincronizado${partes.length?': '+partes.join('; '):''}.`;
+  if(manual)toast(erros?'Não foi possível sincronizar tudo. Nada foi perdido.':'Sincronização concluída.');
+  syncBusy=false;updateSyncUI();
 }
-window.addEventListener('online',()=>{syncMsg='';if(validToken()&&pendingLogs().length)syncNow(false);else updateSyncUI()});
+window.addEventListener('online',()=>{syncMsg='';if(validToken()&&pendingTotal())syncNow(false);else updateSyncUI()});
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',ev=>{
@@ -399,7 +556,19 @@ document.addEventListener('click',ev=>{
     pnew:()=>{const n=b.dataset.n;S.custom.push({nome:n,grupo:pick.g});tt.exercicios.push({id:uid(),nome:n,series:'3',reps:'12',descanso:0,obs:'',grupo:pick.g});pick.q='';save();render()},
     edit:()=>{form={t:b.dataset.t,e:b.dataset.e};pick=null;render();$('form')?.scrollIntoView({block:'center'})},cancel:()=>{form=null;render()},
     edel:()=>{if(confirm('Remover este exercício da ficha?')){tt.exercicios=tt.exercicios.filter(x=>x.id!==b.dataset.e);save();render()}},
-    ckmd:()=>ckOut('md'),cktxt:()=>ckOut('txt'),ckcopy:ckCopy,ckclear:()=>{if(confirm('Limpar todos os campos do check-in?')){S.ck={};save();render()}},
+    quick:()=>{quick=!quick;render()},
+    'ses-start':()=>{const t=curTreino(f);if(!t.exercicios.length)return toast('Este treino não tem exercícios.');S.sessao=iniciarSessao(t,today(),uid());save();render()},
+    'ses-set':()=>{const e=sesAtual(S.sessao);if(!e)return;const kg=num($('[data-ses-kg]').value),r=parseInt($('[data-ses-r]').value);if(!(kg>=0&&kg<=700)||!(r>0&&r<=200))return toast('Informe a carga (0 = peso corporal) e as repetições.');concluirSerie(S.sessao,e.id,kg,r);save();render();if(S.timer&&e.descanso>0)startTimer(e.descanso)},
+    'ses-del-set':()=>{const e=sesAtual(S.sessao);if(e){e.sets.splice(parseInt(b.dataset.i),1);save();render()}},
+    'ses-extra':()=>{const e=sesAtual(S.sessao);if(e){e.extra++;save();render();toast(`Série extra adicionada: agora são ${e.planejadas+e.extra} séries.`)} },
+    'ses-skip':()=>{const e=sesAtual(S.sessao);if(e){pularExercicio(S.sessao,e.id);save();render();toast('Exercício pulado. Dá para fazer depois na lista de pulados.')}},
+    'ses-done-ex':()=>{const e=sesAtual(S.sessao);if(e){concluirExercicio(S.sessao,e.id);save();render()}},
+    'ses-reopen':()=>{reabrirExercicio(S.sessao,id);save();render()},
+    'ses-finish':()=>{const s=S.sessao,r=resumoSessao(s);if(!r.series)return toast('Conclua pelo menos uma série antes de finalizar.');const faltam=s.exercicios.filter(e=>e.status!=='concluido').length;if(faltam&&!confirm(`Ainda há ${faltam} exercício(s) não concluído(s). Finalizar o treino mesmo assim?`))return;finalizarSessao(s,S.logs,uid,uuid);save();render();toast('Treino finalizado e registrado.');if(validToken()&&navigator.onLine)syncNow(false)},
+    'ses-close':()=>{S.sessao=null;save();render()},
+    'ses-cancel':()=>{if(confirm('Descartar esta sessão? As séries do rascunho não serão registradas.')){S.sessao=null;stopTimer();save();render()}},
+    'dia-save':salvarDiario,
+    'dia-clear':()=>{if(confirm('Limpar o registro deste dia? A linha na planilha também será limpa na próxima sincronização.')){const{rec}=validarDiario({data:diarioSel});S.diarios[diarioSel]=rec;diarioDraft=null;save();render();if(validToken()&&navigator.onLine)syncNow(false)}},
     up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click(),sync:()=>syncNow(true)
   };
   A[b.dataset.act]?.();
@@ -414,15 +583,20 @@ document.addEventListener('submit',ev=>{
   }else t.exercicios.push({id:uid(),...o});
   form=null;save();render();
 });
-document.addEventListener('change',ev=>{const s=ev.target;if(s.dataset.sel==='ex'){exSel=s.value;render()}else if(s.dataset.set==='timer'){S.timer=s.checked;if(!S.timer)stopTimer();save()}else if(s.id==='file')importar(s.files[0])});
-document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}else if(s.dataset.ck){(S.ck??={})[s.dataset.ck]=s.value;save()}});
+document.addEventListener('change',ev=>{const s=ev.target;if(s.dataset.sel==='ex'){exSel=s.value;render()}else if(s.dataset.set==='timer'){S.timer=s.checked;if(!S.timer)stopTimer();save()}else if(s.id==='file')importar(s.files[0]);else if(s.dataset.diaData!==undefined){diarioSel=s.value||today();diarioDraft=null;render()}else if(s.dataset.dia!==undefined)capturarDiario(s)});
+function capturarDiario(s){
+  if(!diarioDraft||diarioDraft.data!==diarioSel)diarioDraft=S.diarios[diarioSel]?diarioParaForm(S.diarios[diarioSel]):{data:diarioSel};
+  diarioDraft[s.dataset.dia]=s.value;
+}
+document.addEventListener('input',ev=>{const s=ev.target;if(s.dataset.q!==undefined&&pick){pick.q=s.value;$('#pklist').innerHTML=pickList(F().treinos.find(x=>x.id===pick.t))}else if(s.dataset.dia!==undefined)capturarDiario(s)});
 
 function applyTheme(){document.documentElement.classList.toggle('light',S.tema==='light');$('meta[name=theme-color]').content=S.tema==='light'?'#f7f7f7':'#1b1b1b'}
 function render(){
-  $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,checkin:vCheckin,ficha:vFicha}[tab]();
+  $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-ensureSyncMeta();applyTheme();tab=F()?'treinar':'ficha';render();
+ensureSyncMeta();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
