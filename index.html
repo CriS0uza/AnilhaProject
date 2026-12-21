@@ -96,7 +96,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
-const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null});
+const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null,unidadesPlaca:null});
 let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
 let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide,quick=false,diarioSel=null,diarioDraft=null;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{toast('Sem espaço para salvar. Exporte um backup.')}};
@@ -136,10 +136,15 @@ const MET={max:['Carga máx.','kg',a=>Math.max(...a.map(l=>l.kg))],vol:['Volume'
 /* ---------- lógica pura (sessão, registro do dia, migração) ---------- */
 /*LOGIC-START*/
 function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.max(1,n)):3}
-function lastSets(logs,k){let best=null;for(const l of logs)if(l.k===k&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best).sort((a,b)=>a.t-b.t)}}
-// Carga/reps da série i: mesma série da última vez; se não houver, a última série dela.
-function prefillSet(logs,k,i,repsPlan){const{sets}=lastSets(logs,k);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
-function iniciarSessao(treino,data,id){return{id,treinoId:treino.id,treinoNome:treino.nome,data,iniciadoEm:Date.now(),finalizadaEm:null,logIds:[],atual:treino.exercicios[0]?.id??null,exercicios:treino.exercicios.map(e=>({id:e.id,nome:e.nome,grupo:e.grupo||'Outros',planejadas:parseSeries(e.series),reps:e.reps,descanso:e.descanso||0,obs:e.obs||'',conjugado:e.conjugado||'',status:'pendente',extra:0,sets:[]}))}}
+// Unidade da carga: aparelhos de bloco sem marcação são registrados pelo
+// número da placa (pino contando de cima). Log/exercício antigo sem unidade = kg.
+const unidadeDe=x=>x&&x.unidade==='placa'?'placa':'kg';
+const fmtCarga=(kg,unidade)=>unidade==='placa'?'placa '+kg:(kg===0?'corporal':kg+'kg');
+const EXERCICIOS_PLACA=['pulley','pulley inverso','pulley na corda','puxada frente','puxada supinada','remada baixa polia'];
+function lastSets(logs,k,unidade){let best=null;for(const l of logs)if(l.k===k&&(!unidade||unidadeDe(l)===unidade)&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best&&(!unidade||unidadeDe(l)===unidade)).sort((a,b)=>a.t-b.t)}}
+// Carga/reps da série i: mesma série da última vez, só dentro da mesma unidade.
+function prefillSet(logs,k,i,repsPlan,unidade){const{sets}=lastSets(logs,k,unidade);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
+function iniciarSessao(treino,data,id){return{id,treinoId:treino.id,treinoNome:treino.nome,data,iniciadoEm:Date.now(),finalizadaEm:null,logIds:[],atual:treino.exercicios[0]?.id??null,exercicios:treino.exercicios.map(e=>({id:e.id,nome:e.nome,grupo:e.grupo||'Outros',planejadas:parseSeries(e.series),reps:e.reps,descanso:e.descanso||0,obs:e.obs||'',conjugado:e.conjugado||'',unidade:unidadeDe(e),status:'pendente',extra:0,sets:[]}))}}
 const sesEx=(s,id)=>s.exercicios.find(e=>e.id===id);
 function sesAtual(s){return sesEx(s,s.atual)||s.exercicios.find(e=>e.status==='pendente')||null}
 function sesAvancar(s){const i=s.exercicios.findIndex(e=>e.id===s.atual);const nx=s.exercicios.slice(i+1).find(e=>e.status==='pendente')||s.exercicios.find(e=>e.status==='pendente');s.atual=nx?nx.id:null;return nx||null}
@@ -147,9 +152,9 @@ function concluirSerie(s,id,kg,r){const e=sesEx(s,id);if(!e||s.finalizadaEm)retu
 function concluirExercicio(s,id){const e=sesEx(s,id);if(!e||s.finalizadaEm)return null;e.status='concluido';if(s.atual===id)sesAvancar(s);return e}
 function pularExercicio(s,id){const i=s.exercicios.findIndex(e=>e.id===id);if(i<0||s.finalizadaEm)return null;const[e]=s.exercicios.splice(i,1);e.status='pulado';s.exercicios.push(e);if(s.atual===id){s.atual=null;sesAvancar(s)}return e}
 function reabrirExercicio(s,id){const e=sesEx(s,id);if(!e||s.finalizadaEm)return null;e.status='pendente';s.atual=id;return e}
-function resumoSessao(s){let series=0,volume=0,ex=0;for(const e of s.exercicios){if(e.sets.length)ex++;series+=e.sets.length;volume+=e.sets.reduce((a,x)=>a+x.kg*x.r,0)}return{exercicios:ex,series,volume:Math.round(volume*10)/10}}
+function resumoSessao(s){let series=0,volume=0,ex=0,seriesPlaca=0;for(const e of s.exercicios){if(e.sets.length)ex++;series+=e.sets.length;if(unidadeDe(e)==='placa')seriesPlaca+=e.sets.length;else volume+=e.sets.reduce((a,x)=>a+x.kg*x.r,0)}return{exercicios:ex,series,volume:Math.round(volume*10)/10,seriesPlaca}}
 // Só aqui o rascunho vira registro definitivo. Finalizar de novo não duplica.
-function finalizarSessao(s,logs,makeId,makeSyncId,agora){if(!s||s.finalizadaEm)return{jaFinalizada:true,criados:0};let t=agora||Date.now(),criados=0;for(const e of s.exercicios)for(const x of e.sets){const l={id:makeId(),k:norm(e.nome),n:e.nome,d:s.data,kg:x.kg,r:x.r,t:t++,tr:s.treinoNome,syncId:makeSyncId(),synced:false};logs.push(l);s.logIds.push(l.id);criados++}s.finalizadaEm=agora||Date.now();return{jaFinalizada:false,criados}}
+function finalizarSessao(s,logs,makeId,makeSyncId,agora){if(!s||s.finalizadaEm)return{jaFinalizada:true,criados:0};let t=agora||Date.now(),criados=0;for(const e of s.exercicios)for(const x of e.sets){const l={id:makeId(),k:norm(e.nome),n:e.nome,d:s.data,kg:x.kg,r:x.r,t:t++,tr:s.treinoNome,unidade:unidadeDe(e),syncId:makeSyncId(),synced:false};logs.push(l);s.logIds.push(l.id);criados++}s.finalizadaEm=agora||Date.now();return{jaFinalizada:false,criados}}
 const normDate=v=>{v=String(v??'').trim();let m=v.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:v};
 const DIA_RANGES={peso:[20,400,'Peso'],alimentacao:[0,100,'Alimentação'],dorOmbro:[0,10,'Dor no ombro'],dorQuadril:[0,10,'Dor no quadril/perna'],buscopan:[0,99,'Buscopan'],energia:[0,10,'Energia'],humor:[0,10,'Humor']};
 function validarDiario(raw){
@@ -245,7 +250,7 @@ function normalizeState(d){
 // observação "Dores no ombro (sem diagnóstico)". Pares com chave na folha são
 // conjugados (bi-set): campo conjugado guarda o nome do parceiro.
 function fichaLuxeNova(makeId){
-  const ex=(nome,grupo,series,reps,obs,conjugado)=>({id:makeId(),nome,grupo,series:String(series),reps,descanso:0,obs:obs||'',...(conjugado?{conjugado}:{})});
+  const ex=(nome,grupo,series,reps,obs,conjugado)=>({id:makeId(),nome,grupo,series:String(series),reps,descanso:0,obs:obs||'',unidade:EXERCICIOS_PLACA.includes(nome.toLowerCase())?'placa':'kg',...(conjugado?{conjugado}:{})});
   const tr=(nome,exercicios)=>({id:makeId(),nome,exercicios});
   return{id:makeId(),nome:'Luxe — 21/12/2026',treinos:[
     tr('Treino A',[
@@ -318,6 +323,21 @@ function aplicarFichaLuxeManual(s,makeId){
   if(s.fichaLuxe==='aplicada')return'ja-aplicada';
   ativarFichaLuxe(s,makeId);return'aplicada';
 }
+// Migração única das placas: na ficha Luxe, os exercícios de cabo/bloco
+// evidentes nascem em placa; os demais ficam em kg para Cris ajustar na Ficha.
+// Só marca onde a unidade ainda não foi definida e nunca reverte escolha dele.
+function aplicarUnidadesPlaca(s){
+  if(s.unidadesPlaca==='aplicada')return'ja-aplicada';
+  const luxe=(s.fichas||[]).find(f=>f.nome==='Luxe — 21/12/2026');
+  if(!luxe)return'sem-ficha-luxe';
+  for(const t of luxe.treinos)for(const e of t.exercicios){
+    if(e.unidade===undefined)e.unidade=EXERCICIOS_PLACA.includes(String(e.nome||'').trim().toLowerCase())?'placa':'kg';
+  }
+  if(s.sessao&&Array.isArray(s.sessao.exercicios))for(const e of s.sessao.exercicios){
+    if(e.unidade===undefined&&EXERCICIOS_PLACA.includes(String(e.nome||'').trim().toLowerCase()))e.unidade='placa';
+  }
+  s.unidadesPlaca='aplicada';return'aplicada';
+}
 /*LOGIC-END*/
 
 
@@ -326,6 +346,7 @@ function fichaLuxeBanner(){
   return `<section class="card banner"><div><h3>Ficha nova da Luxe</h3><p>Sua ficha ativa foi editada, então não troquei nada sozinho. A ficha de 21/12/2026 (A/B/C, com conjugados) pode virar a ativa sem apagar a atual nem o histórico.</p></div><button class="btn" data-act="ficha-luxe">Aplicar ficha nova da Luxe</button></section>`;
 }
 const tagConjugado=e=>e.conjugado?`<span class="tag">Conjugado com ${esc(e.conjugado)}</span>`:'';
+const tagUnidade=e=>unidadeDe(e)==='placa'?'<span class="tag">carga em placas</span>':'';
 
 /* ---------- Treinar ---------- */
 function vTreinar(){
@@ -355,43 +376,45 @@ function vSessao(){
   const pend=s.exercicios.filter(e=>e.status==='pendente'&&e!==atual);
   if(pend.length)h+=`<section class="card"><h3>A seguir</h3>${pend.map(e=>`<div class="doneex"><span>${esc(e.nome)} ${tagConjugado(e)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span></div>`).join('')}</section>`;
   const conc=s.exercicios.filter(e=>e.status==='concluido');
-  if(conc.length)h+=`<section class="card"><h3>Concluídos</h3>${conc.map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)}<br><span class="dim">${e.sets.length?e.sets.map(x=>`${x.kg}×${x.r}`).join(' · '):'sem séries'}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Desfazer</button></div>`).join('')}</section>`;
+  if(conc.length)h+=`<section class="card"><h3>Concluídos</h3>${conc.map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)}<br><span class="dim">${e.sets.length?e.sets.map(x=>`${fmtCarga(x.kg,unidadeDe(e))} × ${x.r}`).join(' · '):'sem séries'}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Desfazer</button></div>`).join('')}</section>`;
   const pul=s.exercicios.filter(e=>e.status==='pulado');
   if(pul.length)h+=`<section class="card"><h3>Pulados</h3>${pul.map(e=>`<div class="doneex"><span>${esc(e.nome)} ${tagConjugado(e)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Fazer agora</button></div>`).join('')}</section>`;
   return h+`<button class="btn big" data-act="ses-finish">Finalizar treino</button>
 <p style="text-align:center"><button class="lnk bad" data-act="ses-cancel">Cancelar e descartar sessão</button></p>`;
 }
 function cardSessao(e){
-  const k=norm(e.nome),ult=lastSets(S.logs,k),i=e.sets.length,alvo=e.planejadas+e.extra,p=prefillSet(S.logs,k,i,e.reps);
+  const k=norm(e.nome),u=unidadeDe(e),ult=lastSets(S.logs,k,u),i=e.sets.length,alvo=e.planejadas+e.extra,p=prefillSet(S.logs,k,i,e.reps,u);
   return `<section class="card"><div class="hd"><h3>${esc(e.nome)}</h3><span class="dim">${alvo}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}</span></div>
-${tagConjugado(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
-<p class="dim">${ult.data?`Última vez (${fd(ult.data)}): ${ult.sets.map(l=>`${l.kg}×${l.r}`).join(' · ')}`:'Primeira vez neste exercício'}</p>
+${tagConjugado(e)} ${tagUnidade(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
+<p class="dim">${ult.data?`Última vez (${fd(ult.data)}): ${ult.sets.map(l=>`${fmtCarga(l.kg,u)} × ${l.r}`).join(' · ')}`:(u==='placa'?'Primeira vez em placas: conte as placas de cima até o pino.':'Primeira vez neste exercício')}</p>
 <p><b>Série ${Math.min(i+1,alvo)} de ${alvo}</b>${e.extra?` <span class="dim">(${e.extra} extra)</span>`:''}</p>
-<div class="sets">${e.sets.map((x,j)=>`<button class="set" data-act="ses-del-set" data-i="${j}" aria-label="Remover série ${j+1} do rascunho">${j+1}ª: ${fk(x.kg)} × ${x.r} ✕</button>`).join('')}</div>
-<div class="in"><input data-ses-kg inputmode="decimal" placeholder="kg (0 = corporal)" aria-label="Carga em kg" value="${p.kg}"><input data-ses-r inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${p.r}"><button class="btn" data-act="ses-set">Concluir série</button></div>
+<div class="sets">${e.sets.map((x,j)=>`<button class="set" data-act="ses-del-set" data-i="${j}" aria-label="Remover série ${j+1} do rascunho">${j+1}ª: ${fmtCarga(x.kg,u)} × ${x.r} ✕</button>`).join('')}</div>
+<div class="in"><input data-ses-kg inputmode="${u==='placa'?'numeric':'decimal'}" step="${u==='placa'?'1':'any'}" placeholder="${u==='placa'?'nº da placa':'kg (0 = corporal)'}" aria-label="${u==='placa'?'Número da placa':'Carga em kg'}" value="${p.kg}"><input data-ses-r inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${p.r}"><button class="btn" data-act="ses-set">Concluir série</button></div>
 <div class="btnrow"><button class="btn ghost sm" data-act="ses-extra">+ Série extra</button><button class="btn ghost sm" data-act="ses-skip">Pular exercício</button><button class="btn ghost sm" data-act="ses-done-ex">Concluir exercício</button></div></section>`;
 }
 function vResumoSessao(){
   const s=S.sessao,r=resumoSessao(s);
   return `<section class="card"><h3>Treino finalizado</h3>
-<div class="stats"><div><span class="dim">Exercícios</span><b>${r.exercicios}</b></div><div><span class="dim">Séries</span><b>${r.series}</b></div><div><span class="dim">Volume</span><b>${String(r.volume).replace('.',',')} kg</b></div></div>
-${s.exercicios.filter(e=>e.sets.length).map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)}<br><span class="dim">${e.sets.map(x=>`${x.kg}×${x.r}`).join(' · ')}</span></span></div>`).join('')}
+<div class="stats"><div><span class="dim">Exercícios</span><b>${r.exercicios}</b></div><div><span class="dim">Séries</span><b>${r.series}</b></div><div><span class="dim">Volume (kg)</span><b>${String(r.volume).replace('.',',')} kg</b></div>${r.seriesPlaca?`<div><span class="dim">Séries em placas</span><b>${r.seriesPlaca}</b></div>`:''}</div>
+${s.exercicios.filter(e=>e.sets.length).map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)} ${tagUnidade(e)}<br><span class="dim">${e.sets.map(x=>`${fmtCarga(x.kg,unidadeDe(e))} × ${x.r}`).join(' · ')}</span></span></div>`).join('')}
 <p class="dim">Registrado no histórico${pendingLogs().length?' e aguardando sincronização (veja o card de conexão acima).':'.'}</p>
 <button class="btn big" data-act="ses-close">Fechar resumo</button></section>`;
 }
 function card(e){
-  const k=norm(e.nome),ss=sessions(k),td=ss[today()]||[],prev=Object.keys(ss).filter(d=>d<today()).sort().pop(),pl=prev?ss[prev]:[];
+  const k=norm(e.nome),u=unidadeDe(e),ss=sessions(k);
+  const td=(ss[today()]||[]).filter(l=>unidadeDe(l)===u);
+  const prev=Object.keys(ss).filter(d=>d<today()&&ss[d].some(l=>unidadeDe(l)===u)).sort().pop(),pl=prev?ss[prev].filter(l=>unidadeDe(l)===u):[];
   const ref=td.length?td[td.length-1]:pl[pl.length-1];
   return `<section class="card" data-ex="${e.id}"><div class="hd"><h3>${esc(e.nome)}</h3><span class="dim">${esc(e.series)}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}</span></div>
-${tagConjugado(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
-<p class="dim">${prev?`Última vez (${fd(prev)}): ${pl.map(l=>`${l.kg}×${l.r}`).join(' · ')}`:'Primeira vez neste exercício'}</p>
-<div class="sets">${td.map((l,i)=>`<button class="set" data-act="del" data-id="${l.id}" aria-label="Remover série ${i+1}">${i+1}ª: ${fk(l.kg)} × ${l.r} ✕</button>`).join('')}</div>
-<div class="in"><input inputmode="decimal" placeholder="kg (0 = corporal)" aria-label="Carga em kg" value="${ref?ref.kg:''}"><input inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${ref?ref.r:''}"><button class="btn" data-act="reg">Registrar série</button></div></section>`;
+${tagConjugado(e)} ${tagUnidade(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
+<p class="dim">${prev?`Última vez (${fd(prev)}): ${pl.map(l=>`${fmtCarga(l.kg,u)} × ${l.r}`).join(' · ')}`:(u==='placa'?'Primeira vez em placas: conte as placas de cima até o pino.':'Primeira vez neste exercício')}</p>
+<div class="sets">${td.map((l,i)=>`<button class="set" data-act="del" data-id="${l.id}" aria-label="Remover série ${i+1}">${i+1}ª: ${fmtCarga(l.kg,u)} × ${l.r} ✕</button>`).join('')}</div>
+<div class="in"><input inputmode="${u==='placa'?'numeric':'decimal'}" step="${u==='placa'?'1':'any'}" placeholder="${u==='placa'?'nº da placa':'kg (0 = corporal)'}" aria-label="${u==='placa'?'Número da placa':'Carga em kg'}" value="${ref?ref.kg:''}"><input inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${ref?ref.r:''}"><button class="btn" data-act="reg">Registrar série</button></div></section>`;
 }
 function reg(c){
-  const e=curTreino(F()).exercicios.find(x=>x.id===c.dataset.ex),[a,b]=c.querySelectorAll('input'),kg=num(a.value),r=parseInt(b.value);
-  if(!(kg>=0&&kg<=700)||!(r>0&&r<=200))return toast('Informe a carga (0 = peso corporal) e as repetições.');
-  S.logs.push({id:uid(),k:norm(e.nome),n:e.nome,d:today(),kg,r,t:Date.now(),tr:curTreino(F()).nome,syncId:uuid(),synced:false});save();
+  const e=curTreino(F()).exercicios.find(x=>x.id===c.dataset.ex),[a,b]=c.querySelectorAll('input'),u=unidadeDe(e),kg=num(a.value),r=parseInt(b.value);
+  if(u==='placa'?!(Number.isInteger(kg)&&kg>=1&&kg<=99&&r>0&&r<=200):!(kg>=0&&kg<=700&&r>0&&r<=200))return toast(u==='placa'?'Informe o número da placa (contando de cima) e as repetições.':'Informe a carga (0 = peso corporal) e as repetições.');
+  S.logs.push({id:uid(),k:norm(e.nome),n:e.nome,d:today(),kg,r,t:Date.now(),tr:curTreino(F()).nome,unidade:u,syncId:uuid(),synced:false});save();
   if(S.timer&&e.descanso>0)startTimer(e.descanso);
   render();
   if(validToken()&&navigator.onLine)syncNow(false);
@@ -409,14 +432,21 @@ function tick(){
 function vEvol(){
   const nm=new Map();S.logs.forEach(l=>nm.set(l.k,l.n));
   if(!nm.size)return empty('Sem registros ainda','Registre séries na aba Treinar para ver a sua evolução.','Ir treinar','treinar');
-  const names=[...nm].sort((a,b)=>a[1].localeCompare(b[1],'pt')),k=nm.has(exSel)?exSel:names[0][0],ss=sessions(k),ds=Object.keys(ss).sort(),all=ds.flatMap(d=>ss[d]);
-  const best=Math.max(...all.map(l=>l.kg)),rm=Math.max(...all.map(e1rm)),mk=best===0?'rep':metric,m=MET[mk];
+  const names=[...nm].sort((a,b)=>a[1].localeCompare(b[1],'pt')),k=nm.has(exSel)?exSel:names[0][0];
+  const todos=S.logs.filter(l=>l.k===k);
+  const exAtual=F()?.treinos.flatMap(t=>t.exercicios).find(e=>norm(e.nome)===k);
+  const u=exAtual?unidadeDe(exAtual):(todos.filter(l=>unidadeDe(l)==='placa').length>todos.length/2?'placa':'kg');
+  const ss={};for(const l of todos)if(unidadeDe(l)===u)(ss[l.d]??=[]).push(l);
+  for(const d in ss)ss[d].sort((a,b)=>a.t-b.t);
+  const ds=Object.keys(ss).sort(),all=ds.flatMap(d=>ss[d]),outraUnidade=todos.length-all.length;
+  if(!all.length)return `<div class="row"><h2>Evolução</h2></div><select data-sel="ex" aria-label="Exercício">${names.map(([id,n])=>`<option value="${id}"${id===k?' selected':''}>${esc(n)}</option>`).join('')}</select><section class="card"><p class="dim">Este exercício está em ${u==='placa'?'placas':'kg'} na ficha, mas os registros existentes são da outra unidade. Eles não são misturados no gráfico.</p></section>`;
+  const best=Math.max(...all.map(l=>l.kg)),rm=Math.max(...all.map(e1rm)),mk=best===0||(u==='placa'&&(metric==='vol'||metric==='rm'))?(best===0?'rep':'max'):metric,m=MET[mk];
   const pts=ds.map(d=>[d,rd(m[2](ss[d]))]);
   return `<div class="row"><h2>Evolução</h2></div>
 <select data-sel="ex" aria-label="Exercício">${names.map(([id,n])=>`<option value="${id}"${id===k?' selected':''}>${esc(n)}</option>`).join('')}</select>
-<div class="chips">${Object.entries(MET).map(([id,v])=>`<button class="chip${id===mk?' on':''}" data-act="metric" data-id="${id}">${v[0]}</button>`).join('')}</div>
-<section class="card"><div class="stats"><div><span class="dim">Maior carga</span><b>${best?fk(best):'—'}</b></div><div><span class="dim">1RM estimado</span><b>${best?rd(rm)+'kg':'—'}</b></div><div><span class="dim">Treinos</span><b>${ds.length}</b></div></div>${chart(pts,m[1])}</section>
-<section class="card"><h3>Últimos treinos</h3><ul class="hist">${ds.slice(-6).reverse().map(d=>`<li><b>${fd(d)}</b> &nbsp;${ss[d].map(l=>`${l.kg}×${l.r}`).join(' · ')}</li>`).join('')}</ul></section>`;
+<div class="chips">${Object.entries(MET).filter(([id])=>u!=='placa'||id==='max'||id==='rep').map(([id,v])=>`<button class="chip${id===mk?' on':''}" data-act="metric" data-id="${id}">${id==='max'&&u==='placa'?'Maior placa':v[0]}</button>`).join('')}</div>
+<section class="card"><div class="stats"><div><span class="dim">${u==='placa'?'Maior placa':'Maior carga'}</span><b>${best?fmtCarga(best,u):'—'}</b></div><div><span class="dim">${u==='placa'?'Unidade':'1RM estimado'}</span><b>${u==='placa'?'placas':(best?rd(rm)+'kg':'—')}</b></div><div><span class="dim">Treinos</span><b>${ds.length}</b></div></div>${chart(pts,mk==='rep'?'reps':u)}${outraUnidade?`<p class="dim">${outraUnidade} série(s) na outra unidade não entram neste gráfico, para não misturar placa com kg.</p>`:''}</section>
+<section class="card"><h3>Últimos treinos</h3><ul class="hist">${ds.slice(-6).reverse().map(d=>`<li><b>${fd(d)}</b> &nbsp;${ss[d].map(l=>`${fmtCarga(l.kg,u)} × ${l.r}`).join(' · ')}</li>`).join('')}</ul></section>`;
 }
 function chart(p,u){
   if(p.length<2)return `<p class="dim">Só há um treino registrado (${fd(p[0][0])}: ${p[0][1]} ${u}). O gráfico aparece a partir do segundo.</p>`;
@@ -495,12 +525,12 @@ function vFicha(){
 }
 function treinoBox(t){
   return `<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span><button class="lnk" data-act="rent" data-t="${t.id}">Renomear</button><button class="lnk bad" data-act="delt" data-t="${t.id}">Excluir</button></span></div>`+
-  groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(e=>`<div class="ex"><div><b>${esc(e.nome)}</b> ${tagConjugado(e)}<div class="dim">${esc(e.series)}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}${e.obs?` · ${esc(e.obs)}`:''}</div></div><span class="acts"><button class="lnk" data-act="up" data-t="${t.id}" data-e="${e.id}" aria-label="Subir">↑</button><button class="lnk" data-act="down" data-t="${t.id}" data-e="${e.id}" aria-label="Descer">↓</button><button class="lnk" data-act="edit" data-t="${t.id}" data-e="${e.id}">Editar</button><button class="lnk bad" data-act="edel" data-t="${t.id}" data-e="${e.id}" aria-label="Remover">✕</button></span></div>`).join('')).join('')+
+  groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(e=>`<div class="ex"><div><b>${esc(e.nome)}</b> ${tagConjugado(e)}<div class="dim">${esc(e.series)}×${esc(e.reps)}${unidadeDe(e)==='placa'?' · placas':''}${e.descanso?` · ${e.descanso}s`:''}${e.obs?` · ${esc(e.obs)}`:''}</div></div><span class="acts"><button class="lnk" data-act="up" data-t="${t.id}" data-e="${e.id}" aria-label="Subir">↑</button><button class="lnk" data-act="down" data-t="${t.id}" data-e="${e.id}" aria-label="Descer">↓</button><button class="lnk" data-act="edit" data-t="${t.id}" data-e="${e.id}">Editar</button><button class="lnk bad" data-act="edel" data-t="${t.id}" data-e="${e.id}" aria-label="Remover">✕</button></span></div>`).join('')).join('')+
   (form&&form.t===t.id?exForm(t):pick&&pick.t===t.id?picker(t):`<button class="btn ghost sm" data-act="addex" data-t="${t.id}">+ Exercício</button>`)+`</section>`;
 }
 function exForm(t){
   const e=form.e?t.exercicios.find(x=>x.id===form.e):{};
-  return `<form data-form="ex" data-t="${t.id}" data-e="${form.e||''}"><input name="nome" list="exs" placeholder="Exercício" aria-label="Exercício" required maxlength="60" value="${esc(e.nome)}"><select name="grupo" aria-label="Grupo muscular">${GR.map(g=>`<option${g===(e.grupo||'Outros')?' selected':''}>${g}</option>`).join('')}</select><div class="g3"><input name="series" inputmode="numeric" placeholder="Séries" aria-label="Séries" required value="${esc(e.series)}"><input name="reps" placeholder="Reps (ex.: 8-12)" aria-label="Repetições" required value="${esc(e.reps)}"><input name="descanso" inputmode="numeric" placeholder="Desc. (s)" aria-label="Descanso em segundos" value="${esc(e.descanso||'')}"></div><input name="obs" placeholder="Observação do personal (opcional)" aria-label="Observação" maxlength="140" value="${esc(e.obs)}"><div class="g2"><button class="btn">Salvar</button><button type="button" class="btn ghost" data-act="cancel">Cancelar</button></div></form>`;
+  return `<form data-form="ex" data-t="${t.id}" data-e="${form.e||''}"><input name="nome" list="exs" placeholder="Exercício" aria-label="Exercício" required maxlength="60" value="${esc(e.nome)}"><select name="grupo" aria-label="Grupo muscular">${GR.map(g=>`<option${g===(e.grupo||'Outros')?' selected':''}>${g}</option>`).join('')}</select><div class="g3"><input name="series" inputmode="numeric" placeholder="Séries" aria-label="Séries" required value="${esc(e.series)}"><input name="reps" placeholder="Reps (ex.: 8-12)" aria-label="Repetições" required value="${esc(e.reps)}"><input name="descanso" inputmode="numeric" placeholder="Desc. (s)" aria-label="Descanso em segundos" value="${esc(e.descanso||'')}"></div><label class="fl">Unidade da carga<select name="unidade" aria-label="Unidade da carga"><option value="kg"${unidadeDe(e)==='kg'?' selected':''}>Kg</option><option value="placa"${unidadeDe(e)==='placa'?' selected':''}>Placa (bloco sem marcação)</option></select></label><input name="obs" placeholder="Observação do personal (opcional)" aria-label="Observação" maxlength="140" value="${esc(e.obs)}"><div class="g2"><button class="btn">Salvar</button><button type="button" class="btn ghost" data-act="cancel">Cancelar</button></div></form>`;
 }
 function mv(t,id,d){const a=t.exercicios,i=a.findIndex(x=>x.id===id),g=a[i].grupo;let j=i+d;while(j>=0&&j<a.length&&a[j].grupo!==g)j+=d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();render()}
 function picker(t){return `<div class="pk"><input data-q placeholder="Buscar exercício (ex.: supino)" aria-label="Buscar exercício" value="${esc(pick.q)}"><div class="chips">${GR.map(g=>`<button class="chip${g===pick.g?' on':''}" data-act="pg" data-id="${g}">${g}</button>`).join('')}</div><div id="pklist">${pickList(t)}</div><button class="btn" style="width:100%;margin-top:10px" data-act="pdone">Concluir</button></div>`}
@@ -513,7 +543,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -522,7 +552,7 @@ function importar(file){
 const SYNC_CLIENT_ID='423052826564-lghhk75d9qn9to6u00f4ja7gaohtgkc6.apps.googleusercontent.com';
 const SYNC_SHEET_ID='1QMo8PU8gIcS-pxPuV8J5tV267Z7iHJCymqJE9_IJmEQ';
 const SYNC_SCOPE='https://www.googleapis.com/auth/spreadsheets';
-const SYNC_RANGE="'Treinos Anilha'!A:H";
+const SYNC_RANGE="'Treinos Anilha'!A:I";
 let syncBusy=false,syncMsg='',tokenClient=null,tokenWait=null,accessToken=null,tokenExp=0;
 try{const t=JSON.parse(sessionStorage.getItem('anilha:syncToken'));if(t&&t.exp>Date.now()+30000){accessToken=t.token;tokenExp=t.exp}}catch{}
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
@@ -537,6 +567,7 @@ function ensureSyncMeta(){
   for(const l of S.logs){
     if(!l.syncId){l.syncId=uuid();changed=true}
     if(l.synced===undefined){l.synced=false;changed=true}
+    if(l.unidade!=='placa'&&l.unidade!=='kg'){l.unidade='kg';changed=true}
     if(!l.tr){const tr=treinoDoLog(l);if(tr){l.tr=tr;changed=true}}
   }
   for(const k in S.diarios)if(S.diarios[k].synced===undefined){S.diarios[k].synced=false;changed=true}
@@ -547,8 +578,8 @@ const pendingDiarios=()=>Object.values(S.diarios).filter(r=>!r.synced).sort((a,b
 const pendingTotal=()=>pendingLogs().length+pendingDiarios().length;
 const pendText=()=>{const a=pendingLogs().length,b=pendingDiarios().length;return[a?a+' série(s)':'',b?b+' dia(s)':''].filter(Boolean).join(' e ')||'nada'};
 const normNum=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?String(n):String(v??'').trim()};
-const fingerprint=(d,tr,n,kg,r)=>[normDate(d),norm(tr||''),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
-const fingerprintSemTreino=(d,n,kg,r)=>[normDate(d),norm(n||''),normNum(kg),String(parseInt(r)||r)].join('|');
+const fingerprint=(d,tr,n,kg,r,unidade)=>[normDate(d),norm(tr||''),norm(n||''),normNum(kg),String(parseInt(r)||r),unidade==='placa'?'placa':'kg'].join('|');
+const fingerprintSemTreino=(d,n,kg,r,unidade)=>[normDate(d),norm(n||''),normNum(kg),String(parseInt(r)||r),unidade==='placa'?'placa':'kg'].join('|');
 // Decide o que já está na planilha e o que precisa ser enviado.
 // 1) syncId presente na coluna H = já sincronizado.
 // 2) Linhas antigas sem ID (ex.: backup de 22/10/2026) casam por fingerprint,
@@ -556,14 +587,14 @@ const fingerprintSemTreino=(d,n,kg,r)=>[normDate(d),norm(n||''),normNum(kg),Stri
 function planSync(pending,rows){
   const data=(rows||[]).filter(r=>r&&r.length&&normDate(r[0])!=='data'&&String(r[0]).trim().toLowerCase()!=='data');
   const ids=new Set(data.map(r=>String(r[7]??'').trim()).filter(Boolean));
-  const legacy=data.filter(r=>!String(r[7]??'').trim()).map(r=>({fp:fingerprint(r[0],r[1],r[2],r[3],r[4]),fpST:fingerprintSemTreino(r[0],r[2],r[3],r[4]),used:false}));
+  const legacy=data.filter(r=>!String(r[7]??'').trim()).map(r=>({fp:fingerprint(r[0],r[1],r[2],r[3],r[4],r[8]),fpST:fingerprintSemTreino(r[0],r[2],r[3],r[4],r[8]),used:false}));
   const already=[],toAppend=[];
   for(const l of pending){
     if(l.syncId&&ids.has(l.syncId)){already.push(l);continue}
     const tr=l.tr||treinoDoLog(l);
     const hit=tr
-      ?legacy.find(x=>!x.used&&x.fp===fingerprint(l.d,tr,l.n,l.kg,l.r))
-      :legacy.find(x=>!x.used&&x.fpST===fingerprintSemTreino(l.d,l.n,l.kg,l.r));
+      ?legacy.find(x=>!x.used&&x.fp===fingerprint(l.d,tr,l.n,l.kg,l.r,unidadeDe(l)))
+      :legacy.find(x=>!x.used&&x.fpST===fingerprintSemTreino(l.d,l.n,l.kg,l.r,unidadeDe(l)));
     if(hit){hit.used=true;already.push(l)}else toAppend.push(l);
   }
   return{already,toAppend};
@@ -651,7 +682,7 @@ async function syncNow(manual){
     const{already,toAppend}=planSync(pendingLogs(),got.values||[]);
     already.forEach(l=>l.synced=true);
     if(toAppend.length){
-      const values=toAppend.map(l=>[l.d,l.tr||treinoDoLog(l),l.n,l.kg,l.r,'','AnilhaProject',l.syncId]);
+      const values=toAppend.map(l=>[l.d,l.tr||treinoDoLog(l),l.n,l.kg,l.r,'','AnilhaProject',l.syncId,unidadeDe(l)]);
       await sheetsFetch('/values/'+encodeURIComponent(SYNC_RANGE)+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{
         method:'POST',body:JSON.stringify({majorDimension:'ROWS',values})
       });
@@ -693,13 +724,13 @@ document.addEventListener('click',ev=>{
     rent:()=>{const n=ask('Novo nome do treino',tt.nome);if(n){tt.nome=n;save();render()}},
     delt:()=>{if(confirm('Excluir este treino da ficha?')){f.treinos=f.treinos.filter(x=>x!==tt);save();render()}},
     addex:()=>{pick={t:b.dataset.t,g:GR[0],q:''};form=null;render()},pg:()=>{pick.g=id;pick.q='';render()},pdone:()=>{pick=null;render()},
-    padd:()=>{tt.exercicios.push({id:uid(),nome:b.dataset.n,series:'3',reps:'12',descanso:0,obs:'',grupo:b.dataset.g});save();render()},
+    padd:()=>{tt.exercicios.push({id:uid(),nome:b.dataset.n,series:'3',reps:'12',descanso:0,obs:'',grupo:b.dataset.g,unidade:'kg'});save();render()},
     pnew:()=>{const n=b.dataset.n;S.custom.push({nome:n,grupo:pick.g});tt.exercicios.push({id:uid(),nome:n,series:'3',reps:'12',descanso:0,obs:'',grupo:pick.g});pick.q='';save();render()},
     edit:()=>{form={t:b.dataset.t,e:b.dataset.e};pick=null;render();$('form')?.scrollIntoView({block:'center'})},cancel:()=>{form=null;render()},
     edel:()=>{if(confirm('Remover este exercício da ficha?')){tt.exercicios=tt.exercicios.filter(x=>x.id!==b.dataset.e);save();render()}},
     quick:()=>{quick=!quick;render()},
     'ses-start':()=>{const t=curTreino(f);if(!t.exercicios.length)return toast('Este treino não tem exercícios.');S.sessao=iniciarSessao(t,today(),uid());save();render()},
-    'ses-set':()=>{const e=sesAtual(S.sessao);if(!e)return;const kg=num($('[data-ses-kg]').value),r=parseInt($('[data-ses-r]').value);if(!(kg>=0&&kg<=700)||!(r>0&&r<=200))return toast('Informe a carga (0 = peso corporal) e as repetições.');concluirSerie(S.sessao,e.id,kg,r);save();render();if(S.timer&&e.descanso>0)startTimer(e.descanso)},
+    'ses-set':()=>{const e=sesAtual(S.sessao);if(!e)return;const u=unidadeDe(e),kg=num($('[data-ses-kg]').value),r=parseInt($('[data-ses-r]').value);if(u==='placa'?!(Number.isInteger(kg)&&kg>=1&&kg<=99&&r>0&&r<=200):!(kg>=0&&kg<=700&&r>0&&r<=200))return toast(u==='placa'?'Informe o número da placa (contando de cima) e as repetições.':'Informe a carga (0 = peso corporal) e as repetições.');concluirSerie(S.sessao,e.id,kg,r);save();render();if(S.timer&&e.descanso>0)startTimer(e.descanso)},
     'ses-del-set':()=>{const e=sesAtual(S.sessao);if(e){e.sets.splice(parseInt(b.dataset.i),1);save();render()}},
     'ses-extra':()=>{const e=sesAtual(S.sessao);if(e){e.extra++;save();render();toast(`Série extra adicionada: agora são ${e.planejadas+e.extra} séries.`)} },
     'ses-skip':()=>{const e=sesAtual(S.sessao);if(e){pularExercicio(S.sessao,e.id);save();render();toast('Exercício pulado. Dá para fazer depois na lista de pulados.')}},
@@ -718,7 +749,7 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('submit',ev=>{
   ev.preventDefault();const fm=ev.target;if(fm.dataset.form!=='ex')return;
-  const t=F().treinos.find(x=>x.id===fm.dataset.t),d=Object.fromEntries(new FormData(fm)),o={nome:d.nome.trim(),series:d.series.trim(),reps:d.reps.trim(),descanso:parseInt(d.descanso)||0,obs:d.obs.trim(),grupo:d.grupo||'Outros'};
+  const t=F().treinos.find(x=>x.id===fm.dataset.t),d=Object.fromEntries(new FormData(fm)),o={nome:d.nome.trim(),series:d.series.trim(),reps:d.reps.trim(),descanso:parseInt(d.descanso)||0,obs:d.obs.trim(),grupo:d.grupo||'Outros',unidade:d.unidade==='placa'?'placa':'kg'};
   if(fm.dataset.e){
     const e=t.exercicios.find(x=>x.id===fm.dataset.e),ok=norm(e.nome),nk=norm(o.nome);
     if(ok!==nk&&S.logs.some(l=>l.k===ok)&&confirm('Aplicar o novo nome também ao histórico de cargas?'))S.logs.forEach(l=>{if(l.k===ok){l.k=nk;l.n=o.nome}});
@@ -758,7 +789,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-aplicarFichaLuxe(S,uid);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
