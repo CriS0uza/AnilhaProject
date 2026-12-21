@@ -9,6 +9,7 @@ Diário de cargas para a academia. Cadastre a ficha do seu personal, registre as
 - Conexão visível ao abrir: o card de conexão no topo da aba Treinar mostra o status e sincroniza com um toque. Com o login do Google válido, a sincronização é automática ao abrir o app e ao finalizar o treino, quando há algo pendente.
 - Sincronização opcional com a planilha Painel Constância: as séries vão para a aba Treinos Anilha e os registros do dia para a aba Registros diários (um dia por linha, atualizado no lugar quando editado), alimentando o Painel de Saúde. É só ida (Anilha → planilha); ficha e histórico não voltam para o app. Sem internet ou sem login, tudo fica na fila do aparelho.
 - A sincronização usa apenas o Client ID público do projeto Google Cloud "Anilha Sync" (Google Identity Services). Nenhum segredo (client secret) é usado ou guardado no código, e o token de acesso fica só na sessão do navegador.
+- Ficha da Luxe de 21/12/2026 embutida: na abertura ela vira a ficha ativa (A/B/C, pares conjugados marcados como bi-set na ficha e na sessão), preservando a ficha anterior na lista, o histórico de cargas, os registros do dia e a sessão em andamento. Se a ficha ativa tiver sido editada, nada é trocado sozinho: aparece um banner com o botão "Aplicar ficha nova da Luxe".
 - Backup e restauração por arquivo (aba Ficha), incluindo ficha, histórico, registros do dia e sessão em andamento. Backups antigos, sem esses campos, importam normalmente.
 
 ## Publicar (GitHub Pages)

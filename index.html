@@ -78,6 +78,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 .sl.on input[type=range]::-moz-range-thumb{background:var(--br)}
 .sl:not(.on) input[type=range]{opacity:.45}
 .sl .lnk{flex:none}
+.tag{display:inline-block;background:var(--br);color:var(--brt);font:700 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;margin:2px 0}
 </style>
 </head>
 <body>
@@ -95,7 +96,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
-const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null});
+const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null});
 let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
 let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide,quick=false,diarioSel=null,diarioDraft=null;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{toast('Sem espaço para salvar. Exporte um backup.')}};
@@ -138,7 +139,7 @@ function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.
 function lastSets(logs,k){let best=null;for(const l of logs)if(l.k===k&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best).sort((a,b)=>a.t-b.t)}}
 // Carga/reps da série i: mesma série da última vez; se não houver, a última série dela.
 function prefillSet(logs,k,i,repsPlan){const{sets}=lastSets(logs,k);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
-function iniciarSessao(treino,data,id){return{id,treinoId:treino.id,treinoNome:treino.nome,data,iniciadoEm:Date.now(),finalizadaEm:null,logIds:[],atual:treino.exercicios[0]?.id??null,exercicios:treino.exercicios.map(e=>({id:e.id,nome:e.nome,grupo:e.grupo||'Outros',planejadas:parseSeries(e.series),reps:e.reps,descanso:e.descanso||0,obs:e.obs||'',status:'pendente',extra:0,sets:[]}))}}
+function iniciarSessao(treino,data,id){return{id,treinoId:treino.id,treinoNome:treino.nome,data,iniciadoEm:Date.now(),finalizadaEm:null,logIds:[],atual:treino.exercicios[0]?.id??null,exercicios:treino.exercicios.map(e=>({id:e.id,nome:e.nome,grupo:e.grupo||'Outros',planejadas:parseSeries(e.series),reps:e.reps,descanso:e.descanso||0,obs:e.obs||'',conjugado:e.conjugado||'',status:'pendente',extra:0,sets:[]}))}}
 const sesEx=(s,id)=>s.exercicios.find(e=>e.id===id);
 function sesAtual(s){return sesEx(s,s.atual)||s.exercicios.find(e=>e.status==='pendente')||null}
 function sesAvancar(s){const i=s.exercicios.findIndex(e=>e.id===s.atual);const nx=s.exercicios.slice(i+1).find(e=>e.status==='pendente')||s.exercicios.find(e=>e.status==='pendente');s.atual=nx?nx.id:null;return nx||null}
@@ -238,11 +239,97 @@ function normalizeState(d){
   if(!s.sessao||typeof s.sessao!=='object'||!Array.isArray(s.sessao.exercicios))s.sessao=null;
   return s;
 }
+
+/* ---------- ficha nova da Luxe (21/12/2026) ---------- */
+// Ficha entregue pela academia em 21/12/2026: objetivo reduzir % de gordura,
+// observação "Dores no ombro (sem diagnóstico)". Pares com chave na folha são
+// conjugados (bi-set): campo conjugado guarda o nome do parceiro.
+function fichaLuxeNova(makeId){
+  const ex=(nome,grupo,series,reps,obs,conjugado)=>({id:makeId(),nome,grupo,series:String(series),reps,descanso:0,obs:obs||'',...(conjugado?{conjugado}:{})});
+  const tr=(nome,exercicios)=>({id:makeId(),nome,exercicios});
+  return{id:makeId(),nome:'Luxe — 21/12/2026',treinos:[
+    tr('Treino A',[
+      ex('Supino reto articulado','Peito',3,'12 AB + 12 FE','AB/FE: 12 abertas + 12 fechadas'),
+      ex('Supino inclinado articulado','Peito',3,'15'),
+      ex('Elevação frontal','Ombros',3,'12'),
+      ex('Encolhimento com barra','Ombros',3,'10'),
+      ex('Pulley','Tríceps',3,'10','Conjugado com Pulley inverso (bi-set)','Pulley inverso'),
+      ex('Pulley inverso','Tríceps',3,'10','Conjugado com Pulley (bi-set)','Pulley'),
+      ex('Pulley na corda','Tríceps',3,'10 ↓ 10','diminui a carga e faz mais 10')
+    ]),
+    tr('Treino B',[
+      ex('Puxada frente','Costas',4,'10','Conjugado com Puxada supinada (bi-set)','Puxada supinada'),
+      ex('Puxada supinada','Costas',4,'10','Conjugado com Puxada frente (bi-set)','Puxada frente'),
+      ex('Remada baixa polia','Costas',3,'12'),
+      ex('Crucifixo inverso','Costas',3,'12'),
+      ex('Scott máquina','Bíceps',3,'12'),
+      ex('Rosca concentrada','Bíceps',3,'10'),
+      ex('Rosca martelo','Bíceps',4,'12')
+    ]),
+    tr('Treino C',[
+      ex('Agachamento hack','Quadríceps',4,'12'),
+      ex('Leg press 45°','Quadríceps',3,'12','PC: pico de contração'),
+      ex('Cadeira flexora','Posterior',3,'10" + 12','inicia com 10s de isometria, depois 12 reps'),
+      ex('Extensora','Quadríceps',3,'15 ↑ 8','aumenta a carga e faz mais 8'),
+      ex('Sumô','Glúteos',4,'10'),
+      ex('Extensão máquina','Panturrilha',3,'20')
+    ])
+  ]};
+}
+// Assinatura da ficha antiga conhecida ("Ficha em Finalização"): mesmos treinos
+// e mesmos exercícios, na mesma ordem. Séries/reps/obs editados não descaracterizam.
+const FICHA_ANTIGA={
+  'treino a':['supino inclinado articulado','sup. declinado alter.','cross over','remada alta','desenvolvimento articulado','tríceps francês','extensão triceps máquina'],
+  'treino b':['puxada frontal','remada articulada','rosca direta barra','bíceps croos','rosca scott','rosca inversa'],
+  'treino c':['agachamento smith','stiff','leg press horizontal','cadeira adutora','cadeira extensora','cadeira abdutora','burrilho (soleo)']
+};
+function ehFichaAntiga(f){
+  if(!f||!Array.isArray(f.treinos)||f.treinos.length!==3)return false;
+  return f.treinos.every(t=>{
+    const esperado=FICHA_ANTIGA[String(t.nome||'').trim().toLowerCase()];
+    if(!esperado||!Array.isArray(t.exercicios)||t.exercicios.length!==esperado.length)return false;
+    return t.exercicios.every((e,i)=>String(e.nome||'').trim().toLowerCase()===esperado[i]);
+  });
+}
+function ativarFichaLuxe(s,makeId){
+  const nova=fichaLuxeNova(makeId);
+  s.fichas.push(nova);s.ativa=nova.id;s.treino=null;s.fichaLuxe='aplicada';
+  return nova;
+}
+// Migração única, sem apagar histórico, registros do dia nem sessão em andamento:
+// - aparelho sem ficha: a nova já nasce ativa;
+// - ficha ativa é a antiga conhecida: nova vira ativa e a antiga fica guardada
+//   na lista, renomeada para não confundir;
+// - ficha ativa editada/divergente: não sobrescreve; marca pendente para o
+//   banner com botão "Aplicar ficha nova da Luxe".
+function aplicarFichaLuxe(s,makeId){
+  if(s.fichaLuxe==='aplicada')return'ja-aplicada';
+  const existente=s.fichas.find(f=>f.nome==='Luxe — 21/12/2026');
+  if(existente){s.ativa=existente.id;s.treino=null;s.fichaLuxe='aplicada';return'aplicada'}
+  if(!s.fichas.length){ativarFichaLuxe(s,makeId);return'nova'}
+  const ativa=s.fichas.find(f=>f.id===s.ativa)||s.fichas[0];
+  if(ehFichaAntiga(ativa)){
+    if(ativa.nome==='Ficha em Finalização')ativa.nome='Ficha anterior (até 20/12/2026)';
+    ativarFichaLuxe(s,makeId);return'aplicada';
+  }
+  s.fichaLuxe='pendente';return'pendente';
+}
+function aplicarFichaLuxeManual(s,makeId){
+  if(s.fichaLuxe==='aplicada')return'ja-aplicada';
+  ativarFichaLuxe(s,makeId);return'aplicada';
+}
 /*LOGIC-END*/
+
+
+function fichaLuxeBanner(){
+  if(S.fichaLuxe!=='pendente')return'';
+  return `<section class="card banner"><div><h3>Ficha nova da Luxe</h3><p>Sua ficha ativa foi editada, então não troquei nada sozinho. A ficha de 21/12/2026 (A/B/C, com conjugados) pode virar a ativa sem apagar a atual nem o histórico.</p></div><button class="btn" data-act="ficha-luxe">Aplicar ficha nova da Luxe</button></section>`;
+}
+const tagConjugado=e=>e.conjugado?`<span class="tag">Conjugado com ${esc(e.conjugado)}</span>`:'';
 
 /* ---------- Treinar ---------- */
 function vTreinar(){
-  let h=syncBanner();
+  let h=fichaLuxeBanner()+syncBanner();
   if(S.sessao)return h+(S.sessao.finalizadaEm?vResumoSessao():vSessao());
   const f=F();
   if(!f||!f.treinos.length)return h+empty('Sem ficha ativa','Cadastre o treino que o seu personal passou.','Cadastrar ficha','ficha');
@@ -266,18 +353,18 @@ function vSessao(){
   if(atual)h+=cardSessao(atual);
   else h+=`<section class="card"><h3>Todos os exercícios resolvidos</h3><p class="dim">Confira os concluídos e finalize o treino, ou reabra um exercício para corrigir.</p></section>`;
   const pend=s.exercicios.filter(e=>e.status==='pendente'&&e!==atual);
-  if(pend.length)h+=`<section class="card"><h3>A seguir</h3>${pend.map(e=>`<div class="doneex"><span>${esc(e.nome)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span></div>`).join('')}</section>`;
+  if(pend.length)h+=`<section class="card"><h3>A seguir</h3>${pend.map(e=>`<div class="doneex"><span>${esc(e.nome)} ${tagConjugado(e)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span></div>`).join('')}</section>`;
   const conc=s.exercicios.filter(e=>e.status==='concluido');
-  if(conc.length)h+=`<section class="card"><h3>Concluídos</h3>${conc.map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b><br><span class="dim">${e.sets.length?e.sets.map(x=>`${x.kg}×${x.r}`).join(' · '):'sem séries'}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Desfazer</button></div>`).join('')}</section>`;
+  if(conc.length)h+=`<section class="card"><h3>Concluídos</h3>${conc.map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)}<br><span class="dim">${e.sets.length?e.sets.map(x=>`${x.kg}×${x.r}`).join(' · '):'sem séries'}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Desfazer</button></div>`).join('')}</section>`;
   const pul=s.exercicios.filter(e=>e.status==='pulado');
-  if(pul.length)h+=`<section class="card"><h3>Pulados</h3>${pul.map(e=>`<div class="doneex"><span>${esc(e.nome)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Fazer agora</button></div>`).join('')}</section>`;
+  if(pul.length)h+=`<section class="card"><h3>Pulados</h3>${pul.map(e=>`<div class="doneex"><span>${esc(e.nome)} ${tagConjugado(e)} <span class="dim">${e.planejadas}×${esc(e.reps)}</span></span><button class="btn ghost sm" data-act="ses-reopen" data-id="${e.id}">Fazer agora</button></div>`).join('')}</section>`;
   return h+`<button class="btn big" data-act="ses-finish">Finalizar treino</button>
 <p style="text-align:center"><button class="lnk bad" data-act="ses-cancel">Cancelar e descartar sessão</button></p>`;
 }
 function cardSessao(e){
   const k=norm(e.nome),ult=lastSets(S.logs,k),i=e.sets.length,alvo=e.planejadas+e.extra,p=prefillSet(S.logs,k,i,e.reps);
   return `<section class="card"><div class="hd"><h3>${esc(e.nome)}</h3><span class="dim">${alvo}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}</span></div>
-${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
+${tagConjugado(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
 <p class="dim">${ult.data?`Última vez (${fd(ult.data)}): ${ult.sets.map(l=>`${l.kg}×${l.r}`).join(' · ')}`:'Primeira vez neste exercício'}</p>
 <p><b>Série ${Math.min(i+1,alvo)} de ${alvo}</b>${e.extra?` <span class="dim">(${e.extra} extra)</span>`:''}</p>
 <div class="sets">${e.sets.map((x,j)=>`<button class="set" data-act="ses-del-set" data-i="${j}" aria-label="Remover série ${j+1} do rascunho">${j+1}ª: ${fk(x.kg)} × ${x.r} ✕</button>`).join('')}</div>
@@ -288,7 +375,7 @@ function vResumoSessao(){
   const s=S.sessao,r=resumoSessao(s);
   return `<section class="card"><h3>Treino finalizado</h3>
 <div class="stats"><div><span class="dim">Exercícios</span><b>${r.exercicios}</b></div><div><span class="dim">Séries</span><b>${r.series}</b></div><div><span class="dim">Volume</span><b>${String(r.volume).replace('.',',')} kg</b></div></div>
-${s.exercicios.filter(e=>e.sets.length).map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b><br><span class="dim">${e.sets.map(x=>`${x.kg}×${x.r}`).join(' · ')}</span></span></div>`).join('')}
+${s.exercicios.filter(e=>e.sets.length).map(e=>`<div class="doneex"><span><b>${esc(e.nome)}</b> ${tagConjugado(e)}<br><span class="dim">${e.sets.map(x=>`${x.kg}×${x.r}`).join(' · ')}</span></span></div>`).join('')}
 <p class="dim">Registrado no histórico${pendingLogs().length?' e aguardando sincronização (veja o card de conexão acima).':'.'}</p>
 <button class="btn big" data-act="ses-close">Fechar resumo</button></section>`;
 }
@@ -296,7 +383,7 @@ function card(e){
   const k=norm(e.nome),ss=sessions(k),td=ss[today()]||[],prev=Object.keys(ss).filter(d=>d<today()).sort().pop(),pl=prev?ss[prev]:[];
   const ref=td.length?td[td.length-1]:pl[pl.length-1];
   return `<section class="card" data-ex="${e.id}"><div class="hd"><h3>${esc(e.nome)}</h3><span class="dim">${esc(e.series)}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}</span></div>
-${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
+${tagConjugado(e)}${e.obs?`<p class="obs">${esc(e.obs)}</p>`:''}
 <p class="dim">${prev?`Última vez (${fd(prev)}): ${pl.map(l=>`${l.kg}×${l.r}`).join(' · ')}`:'Primeira vez neste exercício'}</p>
 <div class="sets">${td.map((l,i)=>`<button class="set" data-act="del" data-id="${l.id}" aria-label="Remover série ${i+1}">${i+1}ª: ${fk(l.kg)} × ${l.r} ✕</button>`).join('')}</div>
 <div class="in"><input inputmode="decimal" placeholder="kg (0 = corporal)" aria-label="Carga em kg" value="${ref?ref.kg:''}"><input inputmode="numeric" placeholder="reps" aria-label="Repetições" value="${ref?ref.r:''}"><button class="btn" data-act="reg">Registrar série</button></div></section>`;
@@ -397,7 +484,7 @@ function salvarDiario(){
 /* ---------- Ficha ---------- */
 function vFicha(){
   const f=F(),names=[...new Set([...S.logs.map(l=>l.n),...S.fichas.flatMap(x=>x.treinos.flatMap(t=>t.exercicios.map(e=>e.nome)))])];
-  let h=`<datalist id="exs">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`+syncCard()+`<div class="row"><h2>Fichas</h2><button class="btn sm" data-act="newf">+ Nova ficha</button></div>`;
+  let h=fichaLuxeBanner()+`<datalist id="exs">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`+syncCard()+`<div class="row"><h2>Fichas</h2><button class="btn sm" data-act="newf">+ Nova ficha</button></div>`;
   if(!S.fichas.length)h+=`<p class="dim">Cadastre a ficha que o seu personal passou. Os treinos têm nome livre: “Treino A”, “Peito e costas”, “Perna 2”…</p>`;
   h+=`<div class="chips">${S.fichas.map(x=>`<button class="chip${x.id===S.ativa?' on':''}" data-act="usef" data-id="${x.id}">${esc(x.nome)}</button>`).join('')}</div>`;
   if(f){
@@ -408,7 +495,7 @@ function vFicha(){
 }
 function treinoBox(t){
   return `<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span><button class="lnk" data-act="rent" data-t="${t.id}">Renomear</button><button class="lnk bad" data-act="delt" data-t="${t.id}">Excluir</button></span></div>`+
-  groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(e=>`<div class="ex"><div><b>${esc(e.nome)}</b><div class="dim">${esc(e.series)}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}${e.obs?` · ${esc(e.obs)}`:''}</div></div><span class="acts"><button class="lnk" data-act="up" data-t="${t.id}" data-e="${e.id}" aria-label="Subir">↑</button><button class="lnk" data-act="down" data-t="${t.id}" data-e="${e.id}" aria-label="Descer">↓</button><button class="lnk" data-act="edit" data-t="${t.id}" data-e="${e.id}">Editar</button><button class="lnk bad" data-act="edel" data-t="${t.id}" data-e="${e.id}" aria-label="Remover">✕</button></span></div>`).join('')).join('')+
+  groups(t).map(([g,a])=>`<h4 class="gh">${esc(g)}</h4>`+a.map(e=>`<div class="ex"><div><b>${esc(e.nome)}</b> ${tagConjugado(e)}<div class="dim">${esc(e.series)}×${esc(e.reps)}${e.descanso?` · ${e.descanso}s`:''}${e.obs?` · ${esc(e.obs)}`:''}</div></div><span class="acts"><button class="lnk" data-act="up" data-t="${t.id}" data-e="${e.id}" aria-label="Subir">↑</button><button class="lnk" data-act="down" data-t="${t.id}" data-e="${e.id}" aria-label="Descer">↓</button><button class="lnk" data-act="edit" data-t="${t.id}" data-e="${e.id}">Editar</button><button class="lnk bad" data-act="edel" data-t="${t.id}" data-e="${e.id}" aria-label="Remover">✕</button></span></div>`).join('')).join('')+
   (form&&form.t===t.id?exForm(t):pick&&pick.t===t.id?picker(t):`<button class="btn ghost sm" data-act="addex" data-t="${t.id}">+ Exercício</button>`)+`</section>`;
 }
 function exForm(t){
@@ -426,7 +513,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -624,6 +711,7 @@ document.addEventListener('click',ev=>{
     'dia-save':salvarDiario,
     'dia-sl-clear':()=>{const el=document.querySelector(`[data-sl="${id}"]`);if(el)desligarSlider(el)},
     'dia-clear':()=>{if(confirm('Limpar o registro deste dia? A linha na planilha também será limpa na próxima sincronização.')){const{rec}=validarDiario({data:diarioSel});S.diarios[diarioSel]=rec;diarioDraft=null;save();render();if(validToken()&&navigator.onLine)syncNow(false)}},
+    'ficha-luxe':()=>{aplicarFichaLuxeManual(S,uid);save();render();toast('Ficha nova da Luxe aplicada. A anterior continua na lista de fichas.')},
     up:()=>mv(tt,b.dataset.e,-1),down:()=>mv(tt,b.dataset.e,1),exp:exportar,imp:()=>$('#file').click(),sync:()=>syncNow(true)
   };
   A[b.dataset.act]?.();
@@ -670,7 +758,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-ensureSyncMeta();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
