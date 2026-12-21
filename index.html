@@ -96,7 +96,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const K='anilha:v1',$=s=>document.querySelector(s);
-const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null,unidadesPlaca:null});
+const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null,unidadesPlaca:null,treino2112:null});
 let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
 let tab='treinar',metric='max',exSel=null,form=null,pick=null,T=null,tm,hide,quick=false,diarioSel=null,diarioDraft=null;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{toast('Sem espaço para salvar. Exporte um backup.')}};
@@ -140,7 +140,7 @@ function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.
 // número da placa (pino contando de cima). Log/exercício antigo sem unidade = kg.
 const unidadeDe=x=>x&&x.unidade==='placa'?'placa':'kg';
 const fmtCarga=(kg,unidade)=>unidade==='placa'?'placa '+kg:(kg===0?'corporal':kg+'kg');
-const EXERCICIOS_PLACA=['pulley','pulley inverso','pulley na corda','puxada frente','puxada supinada','remada baixa polia'];
+const EXERCICIOS_PLACA=['supino reto articulado','pulley','pulley inverso','pulley na corda','puxada frente','puxada supinada','remada baixa polia'];
 function lastSets(logs,k,unidade){let best=null;for(const l of logs)if(l.k===k&&(!unidade||unidadeDe(l)===unidade)&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best&&(!unidade||unidadeDe(l)===unidade)).sort((a,b)=>a.t-b.t)}}
 // Carga/reps da série i: mesma série da última vez, só dentro da mesma unidade.
 function prefillSet(logs,k,i,repsPlan,unidade){const{sets}=lastSets(logs,k,unidade);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
@@ -337,6 +337,68 @@ function aplicarUnidadesPlaca(s){
     if(e.unidade===undefined&&EXERCICIOS_PLACA.includes(String(e.nome||'').trim().toLowerCase()))e.unidade='placa';
   }
   s.unidadesPlaca='aplicada';return'aplicada';
+}
+
+// Treino A de 21/12/2026 relatado por Cris no chat e registrado direto na
+// planilha (Treinos Anilha, Origem "registro pelo Byte"). Como a sincronização
+// é só-ida app -> planilha, as 21 séries são semeadas aqui com os MESMOS
+// syncIds da coluna H: marcadas como sincronizadas, nunca reenviadas nem
+// duplicadas, e o pré-preenchimento da próxima sessão enxerga as cargas.
+const TREINO_2112=[
+  ['Supino reto articulado',4,30,'15 AB + 15 FE','placa','bebf9ad1-adb3-489f-aa1a-28b62ec599b0'],
+  ['Supino reto articulado',5,24,'12 AB + 12 FE','placa','cf09a92b-efdf-49d4-9fa7-e7977f8a6920'],
+  ['Supino reto articulado',5,24,'12 AB + 12 FE','placa','ce8d7330-de5f-487e-882e-89a7eef9dbc6'],
+  ['Supino inclinado articulado',10,15,'','kg','28ee8d11-c964-4573-96d1-a2294ee59501'],
+  ['Supino inclinado articulado',10,15,'','kg','484fe6eb-7c93-4ab6-ada6-c90c19c428f3'],
+  ['Supino inclinado articulado',10,15,'','kg','8619de05-28ac-46e2-ae44-b81476cdceb5'],
+  ['Elevação frontal',8,12,'','kg','dcdb4c3e-be52-4c04-83fb-00aa0deeed86'],
+  ['Elevação frontal',8,12,'','kg','31ff484e-2f62-4d6e-a62d-61d52d0f8540'],
+  ['Elevação frontal',8,15,'','kg','59300cab-04bf-46fb-86e9-9dc7fcbb9358'],
+  ['Encolhimento com barra',18,10,'','kg','4126caf7-01b0-4dce-a37d-de532fff7593'],
+  ['Encolhimento com barra',18,10,'','kg','fd5244c3-3c9b-48da-8401-f2362b963f5d'],
+  ['Encolhimento com barra',18,10,'','kg','6a4162fd-f354-43bb-a31b-b3847149858d'],
+  ['Pulley',5,10,'conjugado com Pulley inverso','placa','51ea1e84-552e-4b21-99ee-aa00659cacec'],
+  ['Pulley',5,10,'conjugado com Pulley inverso','placa','c00cc998-63c8-45c1-af3a-329e3424760f'],
+  ['Pulley',5,10,'conjugado com Pulley inverso','placa','0ec09523-b6ea-4eb2-bf70-0710b1b93b7b'],
+  ['Pulley inverso',5,10,'conjugado com Pulley','placa','270ec4ae-d46a-4b8c-a4e4-59de3d404154'],
+  ['Pulley inverso',5,10,'conjugado com Pulley','placa','8469a82f-f445-476f-a873-8e58c05ee115'],
+  ['Pulley inverso',5,10,'conjugado com Pulley','placa','4b03462c-4121-47f9-b647-d27771e3b7fb'],
+  ['Pulley na corda',1,20,'10 com 1 placa + 10 com 0 placa (drop)','placa','12bdab5c-1de4-45ff-8ea3-0fe59c92fa18'],
+  ['Pulley na corda',1,20,'10 com 1 placa + 10 com 0 placa (drop)','placa','c9b890d0-4124-4e43-a5b4-c7c6a6e8a6a1'],
+  ['Pulley na corda',1,20,'10 com 1 placa + 10 com 0 placa (drop)','placa','9b2b4ef3-4b0f-4f92-aced-f7db02da2287']
+];
+function aplicarTreino2112(s,makeId){
+  if(s.treino2112==='aplicada')return'ja-aplicada';
+  if(!Array.isArray(s.logs))s.logs=[];
+  const chave=l=>[l.d,norm(l.tr||''),norm(l.n||''),String(Number(l.kg)),String(parseInt(l.r)),unidadeDe(l)].join('|');
+  const usados=new Set();
+  let inseridas=0;
+  TREINO_2112.forEach(([nome,kg,r,obs,unidade,syncId],i)=>{
+    const seed={d:'2026-12-21',tr:'Treino A',n:nome,kg,r,unidade};
+    let existente=s.logs.find(l=>l.syncId===syncId);
+    if(!existente)existente=s.logs.find(l=>!usados.has(l)&&chave(l)===chave(seed));
+    if(existente){
+      // Já estava no aparelho: adota o syncId da planilha e marca sincronizado,
+      // para a fila nunca reenviar nem duplicar a série.
+      usados.add(existente);existente.syncId=syncId;existente.synced=true;
+      if(!existente.obs&&obs)existente.obs=obs;
+      return;
+    }
+    const log={id:makeId(),k:norm(nome),n:nome,d:'2026-12-21',kg,r,t:Date.UTC(2026,11,21,12,0,0)+i*1000,tr:'Treino A',unidade,syncId,synced:true};
+    if(obs)log.obs=obs;
+    s.logs.push(log);usados.add(log);inseridas++;
+  });
+  // Cris fez o supino reto articulado em placas: na ficha Luxe ele vira placa,
+  // salvo se a unidade tiver sido editada explicitamente por ele.
+  const luxe=(s.fichas||[]).find(f=>f.nome==='Luxe — 21/12/2026');
+  if(luxe)for(const t of luxe.treinos)for(const e of t.exercicios){
+    if(String(e.nome||'').trim().toLowerCase()==='supino reto articulado'&&!e.unidadeEditada)e.unidade='placa';
+  }
+  if(s.sessao&&Array.isArray(s.sessao.exercicios))for(const e of s.sessao.exercicios){
+    if(String(e.nome||'').trim().toLowerCase()==='supino reto articulado'&&e.unidade===undefined)e.unidade='placa';
+  }
+  s.treino2112='aplicada';
+  return inseridas;
 }
 /*LOGIC-END*/
 
@@ -543,7 +605,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -749,7 +811,7 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('submit',ev=>{
   ev.preventDefault();const fm=ev.target;if(fm.dataset.form!=='ex')return;
-  const t=F().treinos.find(x=>x.id===fm.dataset.t),d=Object.fromEntries(new FormData(fm)),o={nome:d.nome.trim(),series:d.series.trim(),reps:d.reps.trim(),descanso:parseInt(d.descanso)||0,obs:d.obs.trim(),grupo:d.grupo||'Outros',unidade:d.unidade==='placa'?'placa':'kg'};
+  const t=F().treinos.find(x=>x.id===fm.dataset.t),d=Object.fromEntries(new FormData(fm)),o={nome:d.nome.trim(),series:d.series.trim(),reps:d.reps.trim(),descanso:parseInt(d.descanso)||0,obs:d.obs.trim(),grupo:d.grupo||'Outros',unidade:d.unidade==='placa'?'placa':'kg',unidadeEditada:true};
   if(fm.dataset.e){
     const e=t.exercicios.find(x=>x.id===fm.dataset.e),ok=norm(e.nome),nk=norm(o.nome);
     if(ok!==nk&&S.logs.some(l=>l.k===ok)&&confirm('Aplicar o novo nome também ao histórico de cargas?'))S.logs.forEach(l=>{if(l.k===ok){l.k=nk;l.n=o.nome}});
@@ -789,7 +851,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
