@@ -95,6 +95,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 </nav>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
+const ANILHA_VERSAO='v13';
 const K='anilha:v1',$=s=>document.querySelector(s);
 const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null,unidadesPlaca:null,treino2112:null});
 let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
@@ -349,6 +350,28 @@ function aplicarCorrecaoPuxadaFrente(s){
   }
   s.puxadaFrenteKg='aplicada';return'aplicada';
 }
+// Reforço v13 (23/12/2026): Cris afirmou explicitamente que a Puxada frente
+// é kg. A palavra dele prevalece sobre qualquer edição anterior do exercício
+// (editar o exercício marcava unidadeEditada e a correção da v12 pulava).
+// Aplica uma única vez, em qualquer ficha com Puxada frente conjugada com
+// Puxada supinada, e na sessão em andamento. Logs históricos intactos.
+function aplicarCorrecaoPuxadaFrenteV13(s){
+  if(s.puxadaFrenteKgV13==='aplicada')return'ja-aplicada';
+  const nome=e=>String(e.nome||'').trim().toLowerCase();
+  for(const f of (s.fichas||[]))for(const t of (f.treinos||[])){
+    const exs=t.exercicios||[];
+    const temSupinada=exs.some(e=>nome(e)==='puxada supinada');
+    for(const e of exs){
+      if(nome(e)==='puxada frente'&&(temSupinada||String(e.conjugado||'').trim().toLowerCase()==='puxada supinada')){
+        e.unidade='kg';delete e.unidadeEditada;
+      }
+    }
+  }
+  if(s.sessao&&Array.isArray(s.sessao.exercicios))for(const e of s.sessao.exercicios){
+    if(nome(e)==='puxada frente')e.unidade='kg';
+  }
+  s.puxadaFrenteKgV13='aplicada';return'aplicada';
+}
 
 // Treino A de 21/12/2026 relatado por Cris no chat e registrado direto na
 // planilha (Treinos Anilha, Origem "registro pelo Byte"). Como a sincronização
@@ -594,7 +617,7 @@ function vFicha(){
     h+=`<div class="row"><h3>${esc(f.nome)}</h3><span><button class="lnk" data-act="renf">Renomear</button><button class="lnk bad" data-act="delf">Excluir</button></span></div>`+f.treinos.map(treinoBox).join('')+`<button class="btn ghost" style="width:100%;margin-bottom:12px" data-act="newt">+ Novo treino</button>`;
   }
   const kb=Math.max(1,Math.round(JSON.stringify(S).length/1024));
-  return h+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam neste aparelho (${kb} KB usados); as séries sincronizadas também vão para a planilha. Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section>`;
+  return h+`<section class="card"><h3>Preferências</h3><label class="sw"><span>Temporizador de descanso<br><span class="dim">Inicia após cada série, com o descanso do exercício.</span></span><input type="checkbox" role="switch" data-set="timer"${S.timer?' checked':''} aria-label="Temporizador de descanso"></label></section><section class="card"><h3>Backup</h3><p class="dim">Seus dados ficam neste aparelho (${kb} KB usados); as séries sincronizadas também vão para a planilha. Exporte de vez em quando para não perder nada se trocar de celular ou limpar o navegador.</p><div class="g2"><button class="btn ghost" data-act="exp">Exportar</button><button class="btn ghost" data-act="imp">Importar</button></div></section><p class="dim" style="text-align:center">Anilha ${ANILHA_VERSAO}</p>`;
 }
 function treinoBox(t){
   return `<section class="card"><div class="hd"><h3>${esc(t.nome)}</h3><span><button class="lnk" data-act="rent" data-t="${t.id}">Renomear</button><button class="lnk bad" data-act="delt" data-t="${t.id}">Excluir</button></span></div>`+
@@ -616,7 +639,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -862,10 +885,20 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  // Atualização confiável: busca sw.js fora do cache HTTP, força checagem a
+  // cada abertura e recarrega uma vez quando a versão nova assume o controle.
+  const tinhaControle=!!navigator.serviceWorker.controller;
+  let recarregou=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(tinhaControle&&!recarregou){recarregou=true;location.reload()}
+  });
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})
+    .then(reg=>reg.update()).catch(()=>{});
+}
 </script>
 </body>
 </html>

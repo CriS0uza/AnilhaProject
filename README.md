@@ -22,7 +22,7 @@ Diário de cargas para a academia. Cadastre a ficha do seu personal, registre as
 
 ## Atualizar
 
-Envie os arquivos novos ao repositório. O app atualiza sozinho na abertura seguinte (pode precisar abrir duas vezes).
+Envie os arquivos novos ao repositório. O app busca a versão nova a cada abertura (rede primeiro, cache só offline) e recarrega sozinho quando ela assume; a versão rodando aparece no rodapé da aba Ficha (ex.: "Anilha v13").
 
 ## Estrutura
 
