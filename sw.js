@@ -4,7 +4,7 @@
 // - demais arquivos do app: cache com atualização em segundo plano;
 // - instalação busca os arquivos fora do cache HTTP (o GitHub Pages segura
 //   index/sw por até 10 min, e isso atrasava a atualização no aparelho).
-const C = 'anilha-v13';
+const C = 'anilha-v14';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(

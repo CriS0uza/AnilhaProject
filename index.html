@@ -95,7 +95,7 @@ svg{width:100%;height:auto}svg line{stroke:var(--bd)}svg text{fill:var(--dim);fo
 </nav>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const ANILHA_VERSAO='v13';
+const ANILHA_VERSAO='v14';
 const K='anilha:v1',$=s=>document.querySelector(s);
 const def=()=>({fichas:[],ativa:null,treino:null,logs:[],custom:[],timer:false,tema:'dark',ck:{},diarios:{},sessao:null,fichaLuxe:null,unidadesPlaca:null,treino2112:null});
 let S;try{S=normalizeState(JSON.parse(localStorage.getItem(K)))}catch{S=def()}
@@ -141,7 +141,7 @@ function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.
 // número da placa (pino contando de cima). Log/exercício antigo sem unidade = kg.
 const unidadeDe=x=>x&&x.unidade==='placa'?'placa':'kg';
 const fmtCarga=(kg,unidade)=>unidade==='placa'?'placa '+kg:(kg===0?'corporal':kg+'kg');
-const EXERCICIOS_PLACA=['supino reto articulado','pulley','pulley inverso','pulley na corda','puxada supinada','remada baixa polia'];
+const EXERCICIOS_PLACA=['supino reto articulado','pulley','pulley inverso','pulley na corda','puxada supinada','remada baixa polia','crucifixo inverso'];
 function lastSets(logs,k,unidade){let best=null;for(const l of logs)if(l.k===k&&(!unidade||unidadeDe(l)===unidade)&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best&&(!unidade||unidadeDe(l)===unidade)).sort((a,b)=>a.t-b.t)}}
 // Carga/reps da série i: mesma série da última vez, só dentro da mesma unidade.
 function prefillSet(logs,k,i,repsPlan,unidade){const{sets}=lastSets(logs,k,unidade);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
@@ -371,6 +371,29 @@ function aplicarCorrecaoPuxadaFrenteV13(s){
     if(nome(e)==='puxada frente')e.unidade='kg';
   }
   s.puxadaFrenteKgV13='aplicada';return'aplicada';
+}
+// Correção v14 (23/12/2026): Cris afirmou explicitamente que o Crucifixo
+// inverso é por placas, não kg ("Crucifixo inverso tá por kg, muda pra
+// nois!"). A palavra dele prevalece sobre qualquer edição anterior, como no
+// reforço da Puxada frente. Aplica uma única vez, na ficha Luxe/ativa que
+// contenha Crucifixo inverso no Treino B, e na sessão em andamento.
+// Logs históricos intactos; Puxada frente continua kg.
+function aplicarCorrecaoCrucifixoInversoV14(s){
+  if(s.crucifixoInversoPlacaV14==='aplicada')return'ja-aplicada';
+  const nome=e=>String(e.nome||'').trim().toLowerCase();
+  for(const f of (s.fichas||[])){
+    if(!(f.nome==='Luxe — 21/12/2026'||f.id===s.ativa))continue;
+    for(const t of (f.treinos||[])){
+      if(String(t.nome||'').trim().toLowerCase()!=='treino b')continue;
+      for(const e of (t.exercicios||[])){
+        if(nome(e)==='crucifixo inverso'){e.unidade='placa';delete e.unidadeEditada;}
+      }
+    }
+  }
+  if(s.sessao&&Array.isArray(s.sessao.exercicios))for(const e of s.sessao.exercicios){
+    if(nome(e)==='crucifixo inverso')e.unidade='placa';
+  }
+  s.crucifixoInversoPlacaV14='aplicada';return'aplicada';
 }
 
 // Treino A de 21/12/2026 relatado por Cris no chat e registrado direto na
@@ -639,7 +662,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);aplicarCorrecaoCrucifixoInversoV14(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -885,7 +908,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);aplicarCorrecaoPuxadaFrenteV13(S);aplicarCorrecaoCrucifixoInversoV14(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator){
