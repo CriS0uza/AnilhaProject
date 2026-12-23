@@ -140,7 +140,7 @@ function parseSeries(v){const n=parseInt(v);return isFinite(n)?Math.min(20,Math.
 // número da placa (pino contando de cima). Log/exercício antigo sem unidade = kg.
 const unidadeDe=x=>x&&x.unidade==='placa'?'placa':'kg';
 const fmtCarga=(kg,unidade)=>unidade==='placa'?'placa '+kg:(kg===0?'corporal':kg+'kg');
-const EXERCICIOS_PLACA=['supino reto articulado','pulley','pulley inverso','pulley na corda','puxada frente','puxada supinada','remada baixa polia'];
+const EXERCICIOS_PLACA=['supino reto articulado','pulley','pulley inverso','pulley na corda','puxada supinada','remada baixa polia'];
 function lastSets(logs,k,unidade){let best=null;for(const l of logs)if(l.k===k&&(!unidade||unidadeDe(l)===unidade)&&(!best||l.d>best))best=l.d;if(!best)return{data:null,sets:[]};return{data:best,sets:logs.filter(l=>l.k===k&&l.d===best&&(!unidade||unidadeDe(l)===unidade)).sort((a,b)=>a.t-b.t)}}
 // Carga/reps da série i: mesma série da última vez, só dentro da mesma unidade.
 function prefillSet(logs,k,i,repsPlan,unidade){const{sets}=lastSets(logs,k,unidade);if(sets.length){const r=sets[i]||sets[sets.length-1];return{kg:r.kg,r:r.r}}const m=String(repsPlan??'').match(/\d+/);return{kg:'',r:m?parseInt(m[0]):''}}
@@ -337,6 +337,17 @@ function aplicarUnidadesPlaca(s){
     if(e.unidade===undefined&&EXERCICIOS_PLACA.includes(String(e.nome||'').trim().toLowerCase()))e.unidade='placa';
   }
   s.unidadesPlaca='aplicada';return'aplicada';
+}
+// Correção de 23/12/2026: a Puxada frente é em kg, não em plaquinha.
+// Aparelhos que receberam a v10/v11 com ela em placa são corrigidos uma
+// única vez, salvo se a unidade tiver sido editada explicitamente por Cris.
+function aplicarCorrecaoPuxadaFrente(s){
+  if(s.puxadaFrenteKg==='aplicada')return'ja-aplicada';
+  const luxe=(s.fichas||[]).find(f=>f.nome==='Luxe — 21/12/2026');
+  if(luxe)for(const t of luxe.treinos)for(const e of t.exercicios){
+    if(String(e.nome||'').trim().toLowerCase()==='puxada frente'&&!e.unidadeEditada)e.unidade='kg';
+  }
+  s.puxadaFrenteKg='aplicada';return'aplicada';
 }
 
 // Treino A de 21/12/2026 relatado por Cris no chat e registrado direto na
@@ -605,7 +616,7 @@ function pickList(t){
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='anilha-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function importar(file){
   if(!file)return;
-  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
+  file.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.fichas)||!Array.isArray(d.logs))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=normalizeState(d);aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);diarioSel=null;diarioDraft=null;ensureSyncMeta();save();applyTheme();render();toast('Backup importado.')}).catch(()=>toast('Arquivo de backup inválido.')).finally(()=>{$('#file').value=''});
 }
 
 
@@ -851,7 +862,7 @@ function render(){
   $('#app').innerHTML={treinar:vTreinar,evolucao:vEvol,registro:vRegistro,ficha:vFicha}[tab]();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===tab));
 }
-aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
+aplicarFichaLuxe(S,uid);aplicarUnidadesPlaca(S);aplicarTreino2112(S,uid);aplicarCorrecaoPuxadaFrente(S);ensureSyncMeta();save();applyTheme();tab=F()||S.sessao?'treinar':'ficha';render();
 if(validToken()&&navigator.onLine&&pendingTotal())syncNow(false);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
